@@ -52,7 +52,7 @@ export const TopBar: React.FC = () => {
             HOST
           </span>
         ) : (
-          <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-slate-800 text-slate-300 border border-slate-700 shrink-0">
+          <span className="px-1.5 py-0.5 rounded text-sm font-bold bg-slate-800 text-slate-300 border border-slate-700 shrink-0">
             AUDIENCE
           </span>
         )}

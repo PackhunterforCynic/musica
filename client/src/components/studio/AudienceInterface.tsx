@@ -150,13 +150,13 @@ export const AudienceInterface: React.FC<AudienceInterfaceProps> = ({ studio, on
         </div>
 
         <div className="flex items-center space-x-2">
-          <div className={`px-2.5 py-1 rounded-full text-[10px] font-black uppercase tracking-wider flex items-center space-x-1.5 border ${liveKitConnected ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/40 shadow-sm' : 'bg-slate-800 text-slate-400 border-slate-700'}`}>
+          <div className={`px-2.5 py-1 rounded-full text-sm font-black uppercase tracking-wider flex items-center space-x-1.5 border ${liveKitConnected ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/40 shadow-sm' : 'bg-slate-800 text-slate-400 border-slate-700'}`}>
             <span className={`w-1.5 h-1.5 rounded-full ${liveKitConnected ? 'bg-emerald-400 animate-pulse' : 'bg-slate-500'}`}></span>
             <span>{liveKitConnected ? 'LiveKit SFU' : 'Standby'}</span>
           </div>
 
           {screenShareState === 'Sharing' && (
-            <div className="px-2 py-1 rounded bg-rose-600/90 text-white font-bold text-[10px] uppercase tracking-wider flex items-center space-x-1 shadow-md">
+            <div className="px-2 py-1 rounded bg-rose-600/90 text-white font-bold text-sm uppercase tracking-wider flex items-center space-x-1 shadow-md">
               <span className="w-1.5 h-1.5 bg-white rounded-full animate-pulse"></span>
               <span>LIVE</span>
             </div>
@@ -258,14 +258,14 @@ export const AudienceInterface: React.FC<AudienceInterfaceProps> = ({ studio, on
               title={!isMicMuted ? 'Mute Microphone' : 'Unmute Microphone'}
             >
               <Music className={`w-6 h-6 mb-1 ${!isMicMuted ? 'text-emerald-400 animate-pulse' : ''}`} />
-              <span className="text-[10px] font-medium">{!isMicMuted ? 'Mic Live' : 'Muted'}</span>
+              <span className="text-sm font-medium">{!isMicMuted ? 'Mic Live' : 'Muted'}</span>
             </button>
           ) : (
             <button 
               className="flex flex-col items-center justify-center text-slate-400 hover:text-indigo-400 transition-colors"
             >
               <Headphones className="w-6 h-6 mb-1" />
-              <span className="text-[10px] font-medium">Audio</span>
+              <span className="text-sm font-medium">Audio</span>
             </button>
           )}
 
@@ -274,7 +274,7 @@ export const AudienceInterface: React.FC<AudienceInterfaceProps> = ({ studio, on
             className="flex flex-col items-center justify-center text-slate-400 hover:text-indigo-400 transition-colors relative"
           >
             <MessageSquare className="w-6 h-6 mb-1" />
-            <span className="text-[10px] font-medium">Chat</span>
+            <span className="text-sm font-medium">Chat</span>
             {unreadChatCount > 0 && (
               <span className="absolute top-0 right-1 w-2.5 h-2.5 bg-rose-500 rounded-full border border-[#1a1f35]"></span>
             )}
@@ -286,7 +286,7 @@ export const AudienceInterface: React.FC<AudienceInterfaceProps> = ({ studio, on
               className="flex flex-col items-center justify-center text-slate-400 hover:text-indigo-400 transition-colors"
             >
               <Smile className="w-6 h-6 mb-1 text-amber-400" />
-              <span className="text-[10px] font-medium">React</span>
+              <span className="text-sm font-medium">React</span>
             </button>
             {showReactions && (
               <div className="absolute bottom-16 -left-16 bg-[#1a1f35] border border-slate-700 p-2 rounded-2xl shadow-2xl flex space-x-1 z-50 animate-in">
@@ -311,7 +311,7 @@ export const AudienceInterface: React.FC<AudienceInterfaceProps> = ({ studio, on
             className={`flex flex-col items-center justify-center transition-colors ${handRaised ? 'text-amber-400' : 'text-slate-400 hover:text-indigo-400'}`}
           >
             <Hand className="w-6 h-6 mb-1" />
-            <span className="text-[10px] font-medium">Raise</span>
+            <span className="text-sm font-medium">Raise</span>
           </button>
 
           <button 
@@ -324,7 +324,7 @@ export const AudienceInterface: React.FC<AudienceInterfaceProps> = ({ studio, on
             <div className="w-10 h-10 rounded-full bg-rose-500/20 flex items-center justify-center mb-0.5">
               <LogOut className="w-5 h-5" />
             </div>
-            <span className="text-[10px] font-medium">Leave</span>
+            <span className="text-sm font-medium">Leave</span>
           </button>
         </div>
       </div>

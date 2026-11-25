@@ -79,7 +79,7 @@ export const CollaborativeQueue: React.FC<CollaborativeQueueProps> = ({
           {isHost && onSkip && (
             <button
               onClick={onSkip}
-              className="px-2.5 py-1 bg-indigo-600/80 hover:bg-indigo-500 rounded-lg text-white text-[11px] font-bold flex items-center space-x-1 transition-all"
+              className="px-2.5 py-1 bg-indigo-600/80 hover:bg-indigo-500 rounded-lg text-white text-sm font-bold flex items-center space-x-1 transition-all"
               title="Skip to next track"
             >
               <SkipForward className="w-3 h-3" />
@@ -151,7 +151,7 @@ export const CollaborativeQueue: React.FC<CollaborativeQueueProps> = ({
 
           {/* Instant Quick Picks */}
           <div className="pt-1">
-            <p className="text-[10px] text-slate-500 mb-1 font-semibold flex items-center space-x-1">
+            <p className="text-sm text-slate-500 mb-1 font-semibold flex items-center space-x-1">
               <Sparkles className="w-3 h-3 text-amber-400" />
               <span>One-Tap Quick Picks:</span>
             </p>
@@ -159,21 +159,21 @@ export const CollaborativeQueue: React.FC<CollaborativeQueueProps> = ({
               <button
                 type="button"
                 onClick={() => handleQuickAdd('Lofi Hip Hop Radio', 'Lofi Girl', 'jfKfPfyJRdk')}
-                className="px-2 py-1 bg-slate-800 hover:bg-slate-700 text-slate-300 text-[10px] rounded-lg border border-slate-700/60"
+                className="px-2 py-1 bg-slate-800 hover:bg-slate-700 text-slate-300 text-sm rounded-lg border border-slate-700/60"
               >
                 ☕ Lofi Radio
               </button>
               <button
                 type="button"
                 onClick={() => handleQuickAdd('Synthwave Beats', 'ChillDrive', '5qap5aO4i9A')}
-                className="px-2 py-1 bg-slate-800 hover:bg-slate-700 text-slate-300 text-[10px] rounded-lg border border-slate-700/60"
+                className="px-2 py-1 bg-slate-800 hover:bg-slate-700 text-slate-300 text-sm rounded-lg border border-slate-700/60"
               >
                 🌆 Synthwave
               </button>
               <button
                 type="button"
                 onClick={() => handleQuickAdd('Deep Focus Flow', 'Study Hub', 'DWcJFNfaw9c')}
-                className="px-2 py-1 bg-slate-800 hover:bg-slate-700 text-slate-300 text-[10px] rounded-lg border border-slate-700/60"
+                className="px-2 py-1 bg-slate-800 hover:bg-slate-700 text-slate-300 text-sm rounded-lg border border-slate-700/60"
               >
                 🌊 Deep Focus
               </button>
@@ -188,7 +188,7 @@ export const CollaborativeQueue: React.FC<CollaborativeQueueProps> = ({
           <div className="h-40 flex flex-col items-center justify-center text-center p-4 text-slate-500">
             <Radio className="w-8 h-8 mb-2 opacity-50" />
             <p className="text-sm font-medium">The queue is currently empty.</p>
-            <p className="text-[10px] text-slate-600 mt-0.5">Click "Add Song" to queue up the next vibe.</p>
+            <p className="text-sm text-slate-600 mt-0.5">Click "Add Song" to queue up the next vibe.</p>
           </div>
         ) : (
           queue.map((item, index) => {
@@ -208,7 +208,7 @@ export const CollaborativeQueue: React.FC<CollaborativeQueueProps> = ({
                   </div>
                   <div className="min-w-0 flex-1">
                     <p className="text-sm font-bold text-white truncate">{item.track.title}</p>
-                    <p className="text-[10px] text-slate-400 truncate">
+                    <p className="text-sm text-slate-400 truncate">
                       {item.track.artist} • <span className="text-slate-500">by {item.addedBy.name}</span>
                     </p>
                   </div>
@@ -226,7 +226,7 @@ export const CollaborativeQueue: React.FC<CollaborativeQueueProps> = ({
                     title={hasVoted ? 'Remove upvote' : 'Upvote song'}
                   >
                     <ThumbsUp className="w-3 h-3" />
-                    <span className="text-[11px]">{item.votes}</span>
+                    <span className="text-sm">{item.votes}</span>
                   </button>
 
                   {isHost && onRemove && (

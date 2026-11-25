@@ -97,7 +97,7 @@ export const ControlDock: React.FC<ControlDockProps> = ({
         {canBroadcastAudio && (
           <div className="w-10 h-10 rounded-lg bg-slate-800/80 hover:bg-slate-700 text-slate-300 hover:text-white border border-slate-700/60 transition-all flex items-center justify-center shrink-0">
             <Speaker className="w-4 h-4" />
-            <span className="hidden sm:inline text-[9px]">{audioQuality}</span>
+            <span className="hidden sm:inline text-sm">{audioQuality}</span>
           </div>
         )}
       </div>

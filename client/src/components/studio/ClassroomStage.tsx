@@ -226,14 +226,14 @@ export const ClassroomStage: React.FC<ClassroomStageProps> = ({
           {/* Hand Raise Queue */}
           <div className="p-3 bg-[#151C2E] border border-white/8 rounded-xl shrink-0">
             <div className="flex items-center justify-between mb-2">
-              <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+              <span className="text-sm font-semibold uppercase tracking-wider text-slate-400">
                 Raised Hands ({studentsWithHandRaised.length})
               </span>
               <Hand className="w-3.5 h-3.5 text-amber-400" />
             </div>
 
             {studentsWithHandRaised.length === 0 ? (
-              <div className="text-[11px] text-slate-400 py-1">No pending questions.</div>
+              <div className="text-sm text-slate-400 py-1">No pending questions.</div>
             ) : (
               <div className="space-y-1.5 max-h-28 overflow-y-auto">
                 {studentsWithHandRaised.map((student) => (
@@ -243,7 +243,7 @@ export const ClassroomStage: React.FC<ClassroomStageProps> = ({
                   >
                     <span className="text-amber-200 truncate">{student.name}</span>
                     {isTeacher && (
-                      <span className="text-[10px] text-amber-400 font-medium">Called</span>
+                      <span className="text-sm text-amber-400 font-medium">Called</span>
                     )}
                   </div>
                 ))}
@@ -254,7 +254,7 @@ export const ClassroomStage: React.FC<ClassroomStageProps> = ({
           {/* Real-time Quiz Poll */}
           <div className="p-3 bg-[#151C2E] border border-white/8 rounded-xl flex-1 flex flex-col min-h-0">
             <div className="flex items-center justify-between mb-2">
-              <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+              <span className="text-sm font-semibold uppercase tracking-wider text-slate-400">
                 Live Quiz Poll
               </span>
               <HelpCircle className="w-3.5 h-3.5 text-cyan-400" />
@@ -299,7 +299,7 @@ export const ClassroomStage: React.FC<ClassroomStageProps> = ({
               <div 
                 role="status"
                 aria-live="polite"
-                className="mt-2 text-[10px] text-emerald-400 text-center font-medium"
+                className="mt-2 text-sm text-emerald-400 text-center font-medium"
               >
                 Vote broadcasted to classroom!
               </div>

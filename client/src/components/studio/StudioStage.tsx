@@ -358,7 +358,7 @@ export const StudioStage: React.FC<StudioStageProps> = ({ studio, onLeave }) => 
               placeholder="Search rooms, people..."
               className="w-full pl-9 pr-10 py-2 rounded-xl bg-[#13192B] border border-white/6 text-sm text-white placeholder-slate-400 focus:outline-none focus:border-violet-500/50 transition-colors"
             />
-            <span className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[10px] font-mono text-slate-400 bg-white/6 px-1.5 py-0.5 rounded border border-white/8">
+            <span className="absolute right-2.5 top-1/2 -translate-y-1/2 text-sm font-mono text-slate-400 bg-white/6 px-1.5 py-0.5 rounded border border-white/8">
               ⌘ K
             </span>
           </div>
@@ -385,7 +385,7 @@ export const StudioStage: React.FC<StudioStageProps> = ({ studio, onLeave }) => 
             >
               <Bell className="w-4 h-4" />
               {pendingJoinRequests.length > 0 && (
-                <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-rose-500 text-[10px] font-bold text-white flex items-center justify-center shadow-md shadow-rose-500/50">
+                <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-rose-500 text-sm font-bold text-white flex items-center justify-center shadow-md shadow-rose-500/50">
                   {pendingJoinRequests.length}
                 </span>
               )}
