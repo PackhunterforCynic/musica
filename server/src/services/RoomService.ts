@@ -11,6 +11,7 @@ import {
 import { storageService } from './StorageService';
 import { loggerService } from './LoggerService';
 import { statisticsService } from './StatisticsService';
+import { queueService } from './QueueService';
 import { generateUniqueRoomId, isValidRoomIdFormat, generateHostAuthToken } from '../utils/idGenerator';
 import { hashPassword, verifyPassword } from '../utils/security';
 import { limitsConfig } from '../config/limits';
@@ -25,6 +26,7 @@ export class RoomService {
     category?: Room['category'];
     visibility?: Room['visibility'];
     description?: string;
+    settings?: Partial<Room['settings']>;
   }): Promise<{ roomId: string; room: Room; hostAuthToken: string }> {
     if (!params.hostName || params.hostName.trim().length === 0) {
       throw new ValidationError('Host display name is required.');
@@ -39,6 +41,7 @@ export class RoomService {
     const isTwoPartyRoom =
       params.roomType === 'private' ||
       params.roomType === 'remote-support' ||
+      params.roomType === 'remote_support' ||
       params.roomType === 'couple';
 
     const maxP = isTwoPartyRoom
@@ -69,6 +72,17 @@ export class RoomService {
       status: 'active',
       screenShareState: 'Idle',
       roomType: params.roomType || 'studio',
+      settings: {
+        allowChat: params.settings?.allowChat ?? true,
+        allowReactions: params.settings?.allowReactions ?? true,
+        allowHandRaise: params.settings?.allowHandRaise ?? true,
+        requireApprovalToJoin: params.settings?.requireApprovalToJoin === true, // Invariant #2: defaults to false
+        coHostsCanAdmit: params.settings?.coHostsCanAdmit ?? true,
+      },
+      sharedNotes: '',
+      sharedFiles: [],
+      whiteboardStrokes: [],
+      isRecording: false,
       participants: [],
     };
 
@@ -126,6 +140,66 @@ export class RoomService {
       activeParticipantsCount,
       isRecovering,
     };
+  }
+
+  public async listPublicRooms(): Promise<
+    Array<{
+      roomId: string;
+      roomName: string;
+      hostName: string;
+      roomType: Room['roomType'];
+      category?: Room['category'];
+      description?: string;
+      participantsCount: number;
+      maxParticipants: number;
+      locked: boolean;
+      hasPassword: boolean;
+      screenShareState: Room['screenShareState'];
+      createdAt: string;
+    }>
+  > {
+    const roomsFile = await storageService.readJson<RoomsFileSchema>('rooms.json');
+    const participantsFile = await storageService.readJson<ParticipantsFileSchema>('participants.json');
+
+    return Object.values(roomsFile.rooms)
+      .filter((r) => r.status !== 'ended' && (r.visibility ?? 'public') === 'public')
+      .map((r) => ({
+        roomId: r.roomId,
+        roomName: r.roomName,
+        hostName: r.hostName,
+        roomType: r.roomType || 'studio',
+        category: r.category,
+        description: r.description,
+        participantsCount: (participantsFile.roomParticipants[r.roomId] || []).length,
+        maxParticipants: r.maxParticipants,
+        locked: r.locked,
+        hasPassword: Boolean(r.passwordHash || r.password),
+        screenShareState: r.screenShareState,
+        createdAt: r.createdAt,
+      }))
+      .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+  }
+
+  public async updateSettings(
+    roomId: string,
+    patch: Partial<NonNullable<Room['settings']>>
+  ): Promise<Room['settings'] | undefined> {
+    let nextSettings: Room['settings'] | undefined;
+    await storageService.updateJson<RoomsFileSchema>('rooms.json', (data) => {
+      const room = data.rooms[roomId];
+      if (room) {
+        room.settings = {
+          allowChat: patch.allowChat ?? room.settings?.allowChat ?? true,
+          allowReactions: patch.allowReactions ?? room.settings?.allowReactions ?? true,
+          allowHandRaise: patch.allowHandRaise ?? room.settings?.allowHandRaise ?? true,
+          requireApprovalToJoin:
+            patch.requireApprovalToJoin ?? room.settings?.requireApprovalToJoin ?? false,
+          coHostsCanAdmit: patch.coHostsCanAdmit ?? room.settings?.coHostsCanAdmit ?? true,
+        };
+        nextSettings = room.settings;
+      }
+    });
+    return nextSettings;
   }
 
   public async validateJoin(params: {
@@ -212,8 +286,32 @@ export class RoomService {
       delete data.roomParticipants[roomId];
     });
 
+    queueService.clearRoom(roomId);
     await statisticsService.updateActiveRoomsCount(sessions.activeRooms.length);
     await loggerService.logEvent('ROOM_ENDED', { roomId, details: { reason } });
+  }
+
+  public async clearAllRooms(): Promise<string[]> {
+    const roomsFile = await storageService.readJson<RoomsFileSchema>('rooms.json');
+    const clearedIds = Object.keys(roomsFile.rooms || {});
+
+    await storageService.writeJson<RoomsFileSchema>('rooms.json', { rooms: {} });
+    await storageService.writeJson<SessionsFileSchema>('sessions.json', {
+      activeRooms: [],
+      recoveringRooms: {},
+    });
+    await storageService.writeJson<ParticipantsFileSchema>('participants.json', {
+      participants: {},
+      roomParticipants: {},
+    });
+    await storageService.writeJson<BansFileSchema>('bans.json', { bannedUsers: [] });
+
+    queueService.clearAll();
+    await statisticsService.updateActiveRoomsCount(0);
+    await loggerService.logEvent('ROOM_ENDED', {
+      details: { reason: 'All rooms cleared by administrator', count: clearedIds.length },
+    });
+    return clearedIds;
   }
 }
 

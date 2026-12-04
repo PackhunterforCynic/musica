@@ -8,77 +8,80 @@ import {
   Participant,
   ConnectionQuality,
   Track,
+  SharedFileMeta,
+  WhiteboardStroke,
+  ClassroomPoll,
+  DeviceAudioStreamState,
 } from '@musica/shared';
 import { useRoomStore } from '../store/roomStore';
-import { liveKitManager } from '../livekit/LiveKitManager';
+import { liveKitManager, ScreenSharePreset } from '../livekit/LiveKitManager';
 import { peerManager } from './PeerManager';
 import { mediaManager } from './MediaManager';
 import { connectionManager } from './ConnectionManager';
 import { notificationService } from '../services/NotificationService';
+import { deviceAudioStreamer } from '../services/DeviceAudioStreamer';
 import { SERVER_URL } from '../config/api';
 
 export function useWebRTCStudio(roomId?: string, userName?: string, password?: string) {
   const socketRef = useRef<Socket | null>(null);
-  const store = useRoomStore();
 
   useEffect(() => {
     if (!roomId || !userName) return;
 
-    console.log(`[Studio] Connecting Socket.IO to ${SERVER_URL} for room ${roomId}...`);
     const socket = io(SERVER_URL, {
-      reconnectionAttempts: 5,
-      reconnectionDelay: 2000,
+      reconnectionAttempts: 8,
+      reconnectionDelay: 1500,
       withCredentials: true,
     });
     socketRef.current = socket;
 
-    // Initialize WebRTC signaling managers
     peerManager.initialize(socket);
-
-    // Bind connection quality monitor updates to Zustand store
     connectionManager.setOnQualityUpdate((quality: ConnectionQuality) => {
       useRoomStore.getState().setConnectionQuality(quality);
     });
 
     socket.on('connect', () => {
-      console.log('[Studio] Socket connected:', socket.id);
-      socket.emit(SOCKET_EVENTS.JOIN_ROOM, { roomId, name: userName, password });
+      let hostAuthToken: string | undefined;
+      try {
+        const raw = sessionStorage.getItem(`musica_session_${roomId.trim().toUpperCase()}`);
+        if (raw) {
+          hostAuthToken = JSON.parse(raw)?.hostAuthToken;
+        }
+      } catch {}
+      socket.emit(SOCKET_EVENTS.JOIN_ROOM, { roomId, name: userName, password, hostAuthToken });
     });
 
-    socket.on(SOCKET_EVENTS.ROOM_JOINED_SUCCESS, (data: { room: any; localParticipant: any; participants: any[]; isRecovering: boolean }) => {
-      console.log('[Studio] Successfully joined studio room:', data);
+    socket.on(SOCKET_EVENTS.ROOM_JOINED_SUCCESS, (data: any) => {
       useRoomStore.getState().setRoomData(data.room, data.localParticipant);
       useRoomStore.getState().setParticipants(data.participants || []);
       useRoomStore.getState().setConnectionQuality('Good');
-      if ((data as any).queue) {
-        useRoomStore.getState().setQueue((data as any).queue);
+      if (data.queue) {
+        useRoomStore.getState().setQueue(data.queue);
       }
-      if ((data as any).currentTrack) {
-        useRoomStore.getState().setCurrentTrack((data as any).currentTrack);
+      if (data.currentTrack) {
+        useRoomStore.getState().setCurrentTrack(data.currentTrack);
       }
       if (data.isRecovering) {
         useRoomStore.getState().setHostRecovering(true, 60);
       }
 
-      // Connect to LiveKit SFU using the issued JWT token
-      if ((data as any).livekit?.token) {
-        const lk = (data as any).livekit;
-        const sfuUrl = (lk.serverUrl && !lk.serverUrl.includes('127.0.0.1') && !lk.serverUrl.includes('localhost'))
-          ? lk.serverUrl
-          : ((import.meta as any).env?.VITE_LIVEKIT_URL || 'wss://musica-t6p6knyc.livekit.cloud');
+      if (data.livekit?.token) {
+        const lk = data.livekit;
+        const sfuUrl =
+          lk.serverUrl && !lk.serverUrl.includes('127.0.0.1') && !lk.serverUrl.includes('localhost')
+            ? lk.serverUrl
+            : (import.meta as any).env?.VITE_LIVEKIT_URL || 'wss://musica-t6p6knyc.livekit.cloud';
         liveKitManager.connect(sfuUrl, lk.token).catch((err) => {
           console.warn('[Studio] LiveKit connection warning:', err);
         });
       }
 
-      // If joining an active broadcast/share, ask host for stream
-      if (data.localParticipant.role !== 'host' && data.room.screenShareState === 'Sharing') {
+      if (data.localParticipant?.role !== 'host' && data.room?.screenShareState === 'Sharing') {
         socket.emit(SOCKET_EVENTS.REQUEST_MEDIA_STREAM, {});
       }
     });
 
     socket.on(SOCKET_EVENTS.JOIN_REQUEST_SUBMITTED, (data: { roomName?: string; hostName?: string }) => {
-      console.log('[Studio] Placed in waiting room:', data);
       useRoomStore.getState().setWaitingForHost(true, data);
     });
 
@@ -99,17 +102,16 @@ export function useWebRTCStudio(roomId?: string, userName?: string, password?: s
       notificationService.playSound('join');
       notificationService.showToast(`${data.participant.name} joined the studio.`, 'info', 'User Joined', 2500);
 
-      // If local user is HOST and actively sharing screen, initiate WebRTC offer to new participant!
       const localRole = useRoomStore.getState().localParticipant?.role;
       const shareState = useRoomStore.getState().screenShareState;
-      if (localRole === 'host' && shareState === 'Sharing') {
-        console.log(`[Studio Host] Initiating WebRTC offer to new audience member ${data.participant.id}...`);
+      if (localRole === 'host' && shareState === 'Sharing' && !liveKitManager.isConnected()) {
         peerManager.connectToAudienceMember(data.participant.id);
       }
     });
 
     socket.on(SOCKET_EVENTS.PARTICIPANT_LEFT, (data: { socketId: string; name: string }) => {
       useRoomStore.getState().removeParticipant(data.socketId);
+      useRoomStore.getState().setRemoteCameraStream(data.socketId, null);
       peerManager.closePeer(data.socketId);
       notificationService.playSound('leave');
       if (data.name) {
@@ -117,8 +119,12 @@ export function useWebRTCStudio(roomId?: string, userName?: string, password?: s
       }
     });
 
-    socket.on(SOCKET_EVENTS.PARTICIPANT_UPDATED, (data: { participant: Participant }) => {
-      useRoomStore.getState().updateParticipant(data.participant.id, data.participant);
+    socket.on(SOCKET_EVENTS.PARTICIPANT_UPDATED, (data: { participant?: Participant; participantId?: string; updates?: Partial<Participant> }) => {
+      if (data.participant) {
+        useRoomStore.getState().updateParticipant(data.participant.id, data.participant);
+      } else if (data.participantId && data.updates) {
+        useRoomStore.getState().updateParticipant(data.participantId, data.updates);
+      }
     });
 
     socket.on(SOCKET_EVENTS.CHAT_RECEIVE, (data: { message: ChatMessage }) => {
@@ -148,10 +154,21 @@ export function useWebRTCStudio(roomId?: string, userName?: string, password?: s
       notificationService.showToast(data.locked ? '🔒 Room is now locked.' : '🔓 Room unlocked.', 'info');
     });
 
-    socket.on(SOCKET_EVENTS.SCREEN_SHARE_STATE_UPDATED, (data: { state: ScreenShareState }) => {
+    socket.on(SOCKET_EVENTS.ROOM_SETTINGS_UPDATED, (data: { settings: any }) => {
+      const currentRoom = useRoomStore.getState().room;
+      if (currentRoom) {
+        useRoomStore.getState().updateRoomStatus({ settings: data.settings });
+      }
+    });
+
+    socket.on(SOCKET_EVENTS.SCREEN_SHARE_STATE_UPDATED, (data: { state: ScreenShareState; sharerId?: string; sharerName?: string }) => {
       useRoomStore.getState().setScreenShareState(data.state);
+      if (data.state === 'Sharing') {
+        useRoomStore.getState().setSharerInfo(data.sharerId || null, data.sharerName || null);
+      }
       if (data.state === 'Stopped' || data.state === 'Idle') {
         useRoomStore.getState().setRemoteMediaStream(null);
+        useRoomStore.getState().setSharerInfo(null, null);
       }
     });
 
@@ -182,8 +199,50 @@ export function useWebRTCStudio(roomId?: string, userName?: string, password?: s
       window.dispatchEvent(new CustomEvent('musica:annotation', { detail: data.annotation }));
     });
 
-    socket.on(SOCKET_EVENTS.CLASSROOM_POLL_BROADCAST, (data: { optionIndex: number }) => {
+    socket.on(SOCKET_EVENTS.SUPPORT_ANNOTATIONS_CLEAR, () => {
+      window.dispatchEvent(new CustomEvent('musica:annotations_clear'));
+    });
+
+    socket.on(SOCKET_EVENTS.CLASSROOM_POLL_BROADCAST, (data: { optionIndex?: number; poll?: ClassroomPoll }) => {
+      if (data.poll) {
+        useRoomStore.getState().setActivePoll(data.poll);
+      }
       window.dispatchEvent(new CustomEvent('musica:poll_vote', { detail: data }));
+    });
+
+    socket.on(SOCKET_EVENTS.WHITEBOARD_STROKE, (data: { stroke: WhiteboardStroke }) => {
+      if (data.stroke) {
+        useRoomStore.getState().addWhiteboardStroke(data.stroke);
+      }
+    });
+
+    socket.on(SOCKET_EVENTS.WHITEBOARD_CLEAR, () => {
+      useRoomStore.getState().setWhiteboardStrokes([]);
+    });
+
+    socket.on(SOCKET_EVENTS.NOTES_UPDATED, (data: { notes: string }) => {
+      if (typeof data.notes === 'string') {
+        useRoomStore.getState().setSharedNotes(data.notes);
+      }
+    });
+
+    socket.on(SOCKET_EVENTS.FILE_SHARED, (data: { file: SharedFileMeta }) => {
+      if (data.file) {
+        useRoomStore.getState().addSharedFile(data.file);
+        notificationService.showToast(`📎 ${data.file.uploadedBy} shared ${data.file.name}`, 'info');
+      }
+    });
+
+    socket.on(SOCKET_EVENTS.AUDIO_STREAM_UPDATED, (data: { audioStreamState: DeviceAudioStreamState | null }) => {
+      useRoomStore.getState().setAudioStreamState(data.audioStreamState);
+    });
+
+    socket.on(SOCKET_EVENTS.PODCAST_RECORDING_UPDATED, (data: { isRecording: boolean }) => {
+      useRoomStore.getState().setIsRecording(Boolean(data.isRecording));
+      notificationService.showToast(
+        data.isRecording ? '🔴 Podcast recording started' : '⏹️ Podcast recording stopped',
+        data.isRecording ? 'warning' : 'info'
+      );
     });
 
     socket.on(SOCKET_EVENTS.QUEUE_UPDATED, (data: { queue: any[]; action?: string; item?: any }) => {
@@ -201,7 +260,6 @@ export function useWebRTCStudio(roomId?: string, userName?: string, password?: s
       }
     });
 
-    // WebRTC Signaling Replay via PeerManager
     socket.on(SOCKET_EVENTS.WEBRTC_OFFER, (payload: { senderSocketId: string; sdp: any }) => {
       peerManager.handleOffer(payload.senderSocketId, payload.sdp);
     });
@@ -216,9 +274,10 @@ export function useWebRTCStudio(roomId?: string, userName?: string, password?: s
 
     socket.on(SOCKET_EVENTS.SFU_TOKEN_RESPONSE, (tokenData: any) => {
       if (tokenData?.token) {
-        const sfuUrl = (tokenData.serverUrl && !tokenData.serverUrl.includes('127.0.0.1') && !tokenData.serverUrl.includes('localhost'))
-          ? tokenData.serverUrl
-          : ((import.meta as any).env?.VITE_LIVEKIT_URL || 'wss://musica-t6p6knyc.livekit.cloud');
+        const sfuUrl =
+          tokenData.serverUrl && !tokenData.serverUrl.includes('127.0.0.1') && !tokenData.serverUrl.includes('localhost')
+            ? tokenData.serverUrl
+            : (import.meta as any).env?.VITE_LIVEKIT_URL || 'wss://musica-t6p6knyc.livekit.cloud';
         liveKitManager.connect(sfuUrl, tokenData.token).catch((err) => {
           console.warn('[Studio] LiveKit connection on token response warning:', err);
         });
@@ -227,12 +286,11 @@ export function useWebRTCStudio(roomId?: string, userName?: string, password?: s
 
     socket.on(SOCKET_EVENTS.REQUEST_MEDIA_STREAM, (payload: { requesterSocketId: string }) => {
       const localRole = useRoomStore.getState().localParticipant?.role;
-      if (localRole === 'host' && useRoomStore.getState().screenShareState === 'Sharing') {
+      if (localRole === 'host' && useRoomStore.getState().screenShareState === 'Sharing' && !liveKitManager.isConnected()) {
         peerManager.connectToAudienceMember(payload.requesterSocketId);
       }
     });
 
-    // Host Disconnection Recovery handling
     socket.on(SOCKET_EVENTS.HOST_DISCONNECTED_RECOVERY, (data: { graceSeconds: number }) => {
       useRoomStore.getState().setHostRecovering(true, data.graceSeconds);
       notificationService.playSound('alert');
@@ -254,13 +312,13 @@ export function useWebRTCStudio(roomId?: string, userName?: string, password?: s
       }
     });
 
-    socket.on(SOCKET_EVENTS.USER_KICKED, (data: { reason: string }) => {
+    socket.on(SOCKET_EVENTS.USER_KICKED, () => {
       notificationService.playSound('alert');
       notificationService.showToast('You have been kicked from the room by the host.', 'error', 'Kicked', 6000);
       disconnectStudio();
     });
 
-    socket.on(SOCKET_EVENTS.USER_BANNED, (data: { reason: string }) => {
+    socket.on(SOCKET_EVENTS.USER_BANNED, () => {
       notificationService.playSound('alert');
       notificationService.showToast('You have been banned from this studio room.', 'error', 'Banned', 6000);
       disconnectStudio();
@@ -286,14 +344,23 @@ export function useWebRTCStudio(roomId?: string, userName?: string, password?: s
       socketRef.current.disconnect();
       socketRef.current = null;
     }
+    deviceAudioStreamer.stopStream();
     liveKitManager.disconnect();
     peerManager.closeAll();
     mediaManager.stopStream();
     useRoomStore.getState().resetRoomState();
   };
 
-  // Host Studio Actions
-  const startScreenShare = async (includeSystemAudio = true, includeMic = false) => {
+  const emitPresenceMedia = (patch: { status?: string; hasMic?: boolean; hasCamera?: boolean }) => {
+    socketRef.current?.emit(SOCKET_EVENTS.PRESENCE_UPDATE, patch);
+  };
+
+  // Screen Sharing (SFU primary, P2P fallback only when SFU disconnected)
+  const startScreenShare = async (
+    includeSystemAudio = true,
+    includeMic = false,
+    preset: ScreenSharePreset = '1080p30'
+  ) => {
     const socket = socketRef.current;
     if (!socket) return;
 
@@ -301,27 +368,31 @@ export function useWebRTCStudio(roomId?: string, userName?: string, password?: s
       useRoomStore.getState().setScreenShareState('Preparing');
       socket.emit(SOCKET_EVENTS.SCREEN_SHARE_STATE_CHANGE, { state: 'Preparing' });
 
-      // Prefer LiveKit SFU screen share if connected
       if (liveKitManager.isConnected()) {
-        const success = await liveKitManager.startScreenShare(includeSystemAudio);
+        const success = await liveKitManager.startScreenShare(includeSystemAudio, preset);
         if (success) {
           socket.emit(SOCKET_EVENTS.SCREEN_SHARE_STATE_CHANGE, { state: 'Sharing' });
           if (includeMic) {
             await liveKitManager.setMicrophoneEnabled(true);
+            emitPresenceMedia({ hasMic: true, status: 'Speaking' });
           }
+          return;
+        }
+        if (liveKitManager.lastScreenShareCancelled) {
+          useRoomStore.getState().setScreenShareState('Idle');
+          socket.emit(SOCKET_EVENTS.SCREEN_SHARE_STATE_CHANGE, { state: 'Idle' });
           return;
         }
       }
 
-      // Fallback to peer mesh display capture
+      // Fallback P2P WebRTC screen share when LiveKit SFU is unavailable
       const stream = await mediaManager.startScreenShare({ includeSystemAudio, includeMic });
       useRoomStore.getState().setLocalShareStream(stream);
+      useRoomStore.getState().setIsScreenSharing(true);
       useRoomStore.getState().setScreenShareState('Sharing');
       socket.emit(SOCKET_EVENTS.SCREEN_SHARE_STATE_CHANGE, { state: 'Sharing' });
 
       peerManager.setLocalMediaStream(stream);
-
-      // Connect to all current room participants
       const roster = useRoomStore.getState().participants;
       roster.forEach((p) => {
         if (p.id !== socket.id) {
@@ -329,13 +400,12 @@ export function useWebRTCStudio(roomId?: string, userName?: string, password?: s
         }
       });
 
-      // When host presses browser STOP SHARE button on the chrome banner
       stream.getVideoTracks()[0].onended = () => {
         stopScreenShare();
       };
     } catch (err: any) {
-      console.error('[Studio] Start screen share error:', err);
       useRoomStore.getState().setScreenShareState('Idle');
+      useRoomStore.getState().setIsScreenSharing(false);
       socket.emit(SOCKET_EVENTS.SCREEN_SHARE_STATE_CHANGE, { state: 'Idle' });
       notificationService.showToast(err.message || 'Failed to start screen share', 'error', 'Media Error');
     }
@@ -349,48 +419,137 @@ export function useWebRTCStudio(roomId?: string, userName?: string, password?: s
     mediaManager.stopStream();
     peerManager.setLocalMediaStream(null);
     useRoomStore.getState().setLocalShareStream(null);
+    useRoomStore.getState().setIsScreenSharing(false);
     useRoomStore.getState().setScreenShareState('Stopped');
     if (socket) {
       socket.emit(SOCKET_EVENTS.SCREEN_SHARE_STATE_CHANGE, { state: 'Stopped' });
     }
   };
 
-  const startAudioOnlyShare = async (includeSystemAudio = false, includeMic = true) => {
+  // Device Audio Streaming (Local File / System Audio / Mic Mix)
+  const publishDeviceAudioOutput = async (track: MediaStreamTrack, qualityMode: 'voice' | 'music') => {
     const socket = socketRef.current;
-    if (!socket || useRoomStore.getState().localParticipant?.role !== 'host') return;
+    const lp = useRoomStore.getState().localParticipant;
 
-    try {
-      useRoomStore.getState().setScreenShareState('Preparing');
-      socket.emit(SOCKET_EVENTS.SCREEN_SHARE_STATE_CHANGE, { state: 'Preparing' });
-
-      if (liveKitManager.isConnected()) {
-        const ok = await liveKitManager.startAudioOnlyBroadcast();
-        if (ok) {
-          socket.emit(SOCKET_EVENTS.SCREEN_SHARE_STATE_CHANGE, { state: 'Sharing' });
-          return;
-        }
-      }
-
-      const stream = await mediaManager.startAudioOnlyShare({ includeSystemAudio, includeMic });
-      useRoomStore.getState().setLocalShareStream(stream);
-      useRoomStore.getState().setScreenShareState('Sharing');
-      socket.emit(SOCKET_EVENTS.SCREEN_SHARE_STATE_CHANGE, { state: 'Sharing' });
-
+    if (liveKitManager.isConnected()) {
+      await liveKitManager.publishCustomAudioTrack(track, qualityMode);
+    } else {
+      const stream = new MediaStream([track]);
+      useRoomStore.getState().setLocalAudioStream(stream);
       peerManager.setLocalMediaStream(stream);
-      const roster = useRoomStore.getState().participants;
-      roster.forEach((p) => {
-        if (p.id !== socket.id) {
-          peerManager.connectToAudienceMember(p.id);
-        }
+      useRoomStore.getState().participants.forEach((p) => {
+        if (p.id !== socket?.id) peerManager.connectToAudienceMember(p.id);
       });
+    }
+
+    const meta = deviceAudioStreamer.toRoomStreamState(lp?.id || socket?.id || 'local', lp?.name || userName || 'Broadcaster');
+    useRoomStore.getState().setAudioStreamState(meta);
+    socket?.emit(SOCKET_EVENTS.AUDIO_STREAM_UPDATE, { audioStreamState: meta });
+  };
+
+  const startDeviceAudioFile = async (index?: number) => {
+    try {
+      const track = await deviceAudioStreamer.startFileStream(index);
+      const snap = deviceAudioStreamer.getSnapshot();
+      await publishDeviceAudioOutput(track, snap.qualityMode);
+      notificationService.showToast('🎵 Streaming device audio file to room', 'success');
+      return true;
     } catch (err: any) {
-      console.error('[Studio] Start audio only share error:', err);
-      useRoomStore.getState().setScreenShareState('Idle');
-      socket.emit(SOCKET_EVENTS.SCREEN_SHARE_STATE_CHANGE, { state: 'Idle' });
-      notificationService.showToast(err.message || 'Failed to start audio broadcast', 'error', 'Media Error');
+      notificationService.showToast(err.message || 'Could not start device audio file', 'error');
+      return false;
     }
   };
 
+  const startDeviceSystemAudio = async (qualityMode: 'voice' | 'music' = 'music') => {
+    try {
+      const track = await deviceAudioStreamer.startSystemAudioStream(qualityMode, () => {
+        stopDeviceAudioStream();
+      });
+      await publishDeviceAudioOutput(track, qualityMode);
+      notificationService.showToast('🔊 Streaming system/device audio to room', 'success');
+      return true;
+    } catch (err: any) {
+      notificationService.showToast(err.message || 'System audio capture failed or cancelled', 'warning');
+      return false;
+    }
+  };
+
+  const toggleDeviceAudioPlayPause = () => {
+    const playing = deviceAudioStreamer.togglePlayPause();
+    const lp = useRoomStore.getState().localParticipant;
+    const meta = deviceAudioStreamer.toRoomStreamState(lp?.id || 'local', lp?.name || userName || 'Broadcaster');
+    useRoomStore.getState().setAudioStreamState(meta);
+    socketRef.current?.emit(SOCKET_EVENTS.AUDIO_STREAM_UPDATE, { audioStreamState: meta });
+    return playing;
+  };
+
+  const stopDeviceAudioStream = async () => {
+    deviceAudioStreamer.stopStream();
+    await liveKitManager.unpublishCustomAudioTrack();
+    useRoomStore.getState().setLocalAudioStream(null);
+    useRoomStore.getState().setAudioStreamState(null);
+    socketRef.current?.emit(SOCKET_EVENTS.AUDIO_STREAM_UPDATE, { audioStreamState: null });
+    notificationService.showToast('Device audio stream stopped', 'info');
+  };
+
+  const startAudioOnlyShare = async (includeSystemAudio = false, includeMic = true) => {
+    if (includeSystemAudio) {
+      if (includeMic) {
+        await deviceAudioStreamer.setMicMixEnabled(true).catch(() => {});
+      }
+      return await startDeviceSystemAudio(useRoomStore.getState().audioQualityMode);
+    }
+    if (liveKitManager.isConnected()) {
+      const ok = await liveKitManager.startAudioOnlyBroadcast();
+      if (ok) {
+        emitPresenceMedia({ hasMic: true, status: 'Speaking' });
+      }
+      return ok;
+    }
+    const stream = await mediaManager.startAudioOnlyShare({ includeSystemAudio, includeMic });
+    useRoomStore.getState().setLocalAudioStream(stream);
+    peerManager.setLocalMediaStream(stream);
+    return true;
+  };
+
+  const toggleMicrophone = async () => {
+    const enabled = await liveKitManager.toggleMicrophone();
+    emitPresenceMedia({ hasMic: enabled, status: enabled ? 'Speaking' : 'Muted' });
+    return enabled;
+  };
+
+  const toggleCamera = async () => {
+    const enabled = await liveKitManager.toggleCamera();
+    emitPresenceMedia({ hasCamera: enabled });
+    return enabled;
+  };
+
+  const flipCamera = async () => {
+    await liveKitManager.flipCamera();
+  };
+
+  const unlockAudio = async () => {
+    return await liveKitManager.unlockAudioPlayback();
+  };
+
+  const setMasterVolume = (val: number) => {
+    liveKitManager.setMasterVolume(val);
+  };
+
+  const setRemoteAudioMuted = (muted: boolean) => {
+    liveKitManager.setRemoteAudioMuted(muted);
+  };
+
+  const switchDevice = async (kind: MediaDeviceKind, deviceId: string) => {
+    await liveKitManager.switchDevice(kind, deviceId);
+  };
+
+  const setAudioQualityMode = async (mode: 'voice' | 'music') => {
+    deviceAudioStreamer.setQualityMode(mode);
+    await liveKitManager.setAudioQualityMode(mode);
+  };
+
+  // Room Collaboration & Control Actions
   const sendChatMessage = (text: string) => {
     if (socketRef.current && text.trim()) {
       socketRef.current.emit(SOCKET_EVENTS.CHAT_SEND, { text });
@@ -405,20 +564,16 @@ export function useWebRTCStudio(roomId?: string, userName?: string, password?: s
 
   const toggleRaiseHand = (currentlyRaised: boolean) => {
     if (!socketRef.current) return;
-    if (currentlyRaised) {
-      socketRef.current.emit(SOCKET_EVENTS.LOWER_HAND, {});
-    } else {
-      socketRef.current.emit(SOCKET_EVENTS.RAISE_HAND, {});
-    }
+    socketRef.current.emit(currentlyRaised ? SOCKET_EVENTS.LOWER_HAND : SOCKET_EVENTS.RAISE_HAND, {});
   };
 
   const toggleRoomLock = (currentlyLocked: boolean) => {
     if (!socketRef.current) return;
-    if (currentlyLocked) {
-      socketRef.current.emit(SOCKET_EVENTS.UNLOCK_ROOM, {});
-    } else {
-      socketRef.current.emit(SOCKET_EVENTS.LOCK_ROOM, {});
-    }
+    socketRef.current.emit(currentlyLocked ? SOCKET_EVENTS.UNLOCK_ROOM : SOCKET_EVENTS.LOCK_ROOM, {});
+  };
+
+  const updateRoomSettings = (settings: Record<string, any>) => {
+    socketRef.current?.emit(SOCKET_EVENTS.ROOM_SETTINGS_UPDATE, { settings });
   };
 
   const kickUser = (targetSocketId: string) => {
@@ -440,15 +595,11 @@ export function useWebRTCStudio(roomId?: string, userName?: string, password?: s
   };
 
   const endRoomBroadcast = () => {
-    if (socketRef.current) {
-      socketRef.current.emit(SOCKET_EVENTS.END_ROOM, {});
-    }
+    socketRef.current?.emit(SOCKET_EVENTS.END_ROOM, {});
   };
 
   const leaveRoom = () => {
-    if (socketRef.current) {
-      socketRef.current.emit(SOCKET_EVENTS.LEAVE_ROOM, {});
-    }
+    socketRef.current?.emit(SOCKET_EVENTS.LEAVE_ROOM, {});
     disconnectStudio();
   };
 
@@ -488,84 +639,100 @@ export function useWebRTCStudio(roomId?: string, userName?: string, password?: s
   };
 
   const addToQueue = (track: Track) => {
-    if (socketRef.current) {
-      socketRef.current.emit(SOCKET_EVENTS.QUEUE_ADD, { track });
-    }
+    socketRef.current?.emit(SOCKET_EVENTS.QUEUE_ADD, { track });
   };
 
   const voteQueueItem = (itemId: string) => {
-    if (socketRef.current) {
-      socketRef.current.emit(SOCKET_EVENTS.QUEUE_VOTE, { itemId });
-    }
+    socketRef.current?.emit(SOCKET_EVENTS.QUEUE_VOTE, { itemId });
   };
 
   const removeFromQueue = (itemId: string) => {
-    if (socketRef.current) {
-      socketRef.current.emit(SOCKET_EVENTS.QUEUE_REMOVE, { itemId });
-    }
+    socketRef.current?.emit(SOCKET_EVENTS.QUEUE_REMOVE, { itemId });
   };
 
   const skipQueueTrack = () => {
-    if (socketRef.current) {
-      socketRef.current.emit(SOCKET_EVENTS.QUEUE_SKIP, {});
-    }
+    socketRef.current?.emit(SOCKET_EVENTS.QUEUE_SKIP, {});
   };
 
   const reorderQueue = (itemIds: string[]) => {
-    if (socketRef.current) {
-      socketRef.current.emit(SOCKET_EVENTS.QUEUE_REORDER, { itemIds });
-    }
+    socketRef.current?.emit(SOCKET_EVENTS.QUEUE_REORDER, { itemIds });
   };
 
-  const toggleMicrophone = async () => {
-    return await liveKitManager.toggleMicrophone();
+  const updateNotes = (notes: string) => {
+    useRoomStore.getState().setSharedNotes(notes);
+    socketRef.current?.emit(SOCKET_EVENTS.NOTES_UPDATE, { notes });
   };
 
-  const toggleCamera = async () => {
-    return await liveKitManager.toggleCamera();
+  const shareFile = (file: SharedFileMeta) => {
+    socketRef.current?.emit(SOCKET_EVENTS.FILE_SHARE, { file });
   };
 
-  const requestSfuToken = () => {
-    if (socketRef.current) {
-      socketRef.current.emit(SOCKET_EVENTS.SFU_TOKEN_REQUEST, {});
-    }
+  const sendWhiteboardStroke = (stroke: WhiteboardStroke) => {
+    useRoomStore.getState().addWhiteboardStroke(stroke);
+    socketRef.current?.emit(SOCKET_EVENTS.WHITEBOARD_STROKE, { stroke });
   };
 
-  const sendSupportAnnotation = (annotation: any) => {
-    if (socketRef.current) {
-      socketRef.current.emit(SOCKET_EVENTS.SUPPORT_ANNOTATION_CREATE, { annotation });
-    }
+  const clearWhiteboard = () => {
+    useRoomStore.getState().setWhiteboardStrokes([]);
+    socketRef.current?.emit(SOCKET_EVENTS.WHITEBOARD_CLEAR, {});
   };
 
-  const clearSupportAnnotations = () => {
-    if (socketRef.current) {
-      socketRef.current.emit(SOCKET_EVENTS.SUPPORT_ANNOTATIONS_CLEAR, {});
-    }
+  const createClassroomPoll = (question: string, options: string[]) => {
+    socketRef.current?.emit(SOCKET_EVENTS.CLASSROOM_POLL_CREATE, { question, options });
   };
 
   const voteClassroomPoll = (optionIndex: number) => {
-    if (socketRef.current) {
-      socketRef.current.emit(SOCKET_EVENTS.CLASSROOM_POLL_VOTE, { optionIndex });
-    }
+    socketRef.current?.emit(SOCKET_EVENTS.CLASSROOM_POLL_VOTE, { optionIndex });
   };
 
   const promotePodcastSpeaker = (participantId: string) => {
-    if (socketRef.current) {
-      socketRef.current.emit(SOCKET_EVENTS.PODCAST_PROMOTE_SPEAKER, { participantId });
-    }
+    socketRef.current?.emit(SOCKET_EVENTS.PODCAST_PROMOTE_SPEAKER, { participantId });
+  };
+
+  const demotePodcastSpeaker = (participantId: string) => {
+    socketRef.current?.emit(SOCKET_EVENTS.PODCAST_DEMOTE_SPEAKER, { participantId });
+  };
+
+  const setPodcastRecording = (isRecording: boolean) => {
+    useRoomStore.getState().setIsRecording(isRecording);
+    socketRef.current?.emit(SOCKET_EVENTS.PODCAST_RECORDING_CHANGE, { isRecording });
+  };
+
+  const sendSupportAnnotation = (annotation: any) => {
+    socketRef.current?.emit(SOCKET_EVENTS.SUPPORT_ANNOTATION_CREATE, { annotation });
+  };
+
+  const clearSupportAnnotations = () => {
+    window.dispatchEvent(new CustomEvent('musica:annotations_clear'));
+    socketRef.current?.emit(SOCKET_EVENTS.SUPPORT_ANNOTATIONS_CLEAR, {});
+  };
+
+  const requestSfuToken = () => {
+    socketRef.current?.emit(SOCKET_EVENTS.SFU_TOKEN_REQUEST, {});
   };
 
   return {
     startScreenShare,
     stopScreenShare,
     startAudioOnlyShare,
+    startDeviceAudioFile,
+    startDeviceSystemAudio,
+    toggleDeviceAudioPlayPause,
+    stopDeviceAudioStream,
     toggleMicrophone,
     toggleCamera,
+    flipCamera,
+    unlockAudio,
+    setMasterVolume,
+    setRemoteAudioMuted,
+    switchDevice,
+    setAudioQualityMode,
     requestSfuToken,
     sendChatMessage,
     sendReaction,
     toggleRaiseHand,
     toggleRoomLock,
+    updateRoomSettings,
     kickUser,
     banUser,
     transferHost,
@@ -575,8 +742,15 @@ export function useWebRTCStudio(roomId?: string, userName?: string, password?: s
     denyUser,
     sendSupportAnnotation,
     clearSupportAnnotations,
+    createClassroomPoll,
     voteClassroomPoll,
+    sendWhiteboardStroke,
+    clearWhiteboard,
     promotePodcastSpeaker,
+    demotePodcastSpeaker,
+    setPodcastRecording,
+    updateNotes,
+    shareFile,
     startYoutubeShare,
     stopYoutubeShare,
     syncYoutubeState,
@@ -587,4 +761,3 @@ export function useWebRTCStudio(roomId?: string, userName?: string, password?: s
     reorderQueue,
   };
 }
-

@@ -131,6 +131,8 @@ async function runTestSuite() {
   assert(audienceTokenRes.role === 'audience', 'Audience role must match');
   console.log('  ✅ LiveKit SFU token generation, JWT signing, and grants verified.');
 
+  await roomService.endRoom(roomResult.roomId, 'Test cleanup');
+
   console.log('\n========================================================');
   console.log('🎉 ALL 7 MUSICA 2.0 INTEGRATION TEST SUITES PASSED! 🎉');
   console.log('========================================================\n');

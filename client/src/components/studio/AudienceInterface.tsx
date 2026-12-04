@@ -3,6 +3,7 @@ import { useRoomStore } from '../../store/roomStore';
 import { notificationService } from '../../services/NotificationService';
 import { Sidebar } from './Sidebar';
 import { SyncedYouTubePlayer } from './SyncedYouTubePlayer';
+import { formatDuration } from '../../utils/formatters';
 import {
   Volume2,
   VolumeX,
@@ -58,6 +59,15 @@ export const AudienceInterface: React.FC<AudienceInterfaceProps> = ({ studio, on
   const [showSidebar, setShowSidebar] = useState<boolean>(true);
   const [activeTab, setActiveTab] = useState<'chat' | 'participants'>('chat');
   const [showReactions, setShowReactions] = useState<boolean>(false);
+  const [elapsedSeconds, setElapsedSeconds] = useState<number>(0);
+
+  useEffect(() => {
+    const startMs = room?.createdAt ? new Date(room.createdAt).getTime() : Date.now();
+    const tick = () => setElapsedSeconds(Math.max(0, Math.floor((Date.now() - startMs) / 1000)));
+    tick();
+    const id = setInterval(tick, 1000);
+    return () => clearInterval(id);
+  }, [room?.createdAt]);
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const playerContainerRef = useRef<HTMLDivElement | null>(null);
@@ -141,11 +151,11 @@ export const AudienceInterface: React.FC<AudienceInterfaceProps> = ({ studio, on
             </svg>
           </button>
           <div>
-            <h2 className="text-base font-bold text-white leading-tight">{room?.roomName || 'Design Review'}</h2>
+            <h2 className="text-base font-bold text-white leading-tight">{room?.roomName || 'Musica Room'}</h2>
             <div className="flex items-center space-x-2 text-sm font-medium text-slate-400">
-              <span>{room?.roomId || 'ABX9'}</span>
+              <span>{room?.roomId}</span>
             </div>
-            <div className="text-sm text-slate-500 mt-0.5">00:12:34</div>
+            <div className="text-sm text-slate-500 mt-0.5 tabular-nums">{formatDuration(elapsedSeconds)}</div>
           </div>
         </div>
 

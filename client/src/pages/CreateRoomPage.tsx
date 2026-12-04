@@ -48,6 +48,7 @@ export const CreateRoomPage: React.FC<CreateRoomPageProps> = ({
     }
   });
   const [password, setPassword] = useState('');
+  const [requireApproval, setRequireApproval] = useState(false); // Invariant #2: defaults to false
   const [maxParticipants, setMaxParticipants] = useState<number>(() => {
     return (queryType === 'private' || queryType === 'remote-support' || queryType === 'couple') ? 2 : 50;
   });
@@ -68,11 +69,12 @@ export const CreateRoomPage: React.FC<CreateRoomPageProps> = ({
     icon: any;
     badge?: string;
   }> = [
-    { id: 'podcast', label: 'Podcast Studio', sublabel: 'Multi-Speaker Broadcasting & Live Stage', icon: Mic2, badge: 'Studio' },
+    { id: 'studio', label: 'Media Studio', sublabel: 'Device Audio, Screen Share & Watch Party', icon: Monitor, badge: 'Full' },
+    { id: 'podcast', label: 'Podcast Studio', sublabel: 'Multi-Speaker Stage & Recording', icon: Mic2, badge: 'Audio' },
     { id: 'private', label: 'Private Call', sublabel: '1-to-1 Encrypted (Max 2)', icon: Users, badge: '1:1' },
-    { id: 'classroom', label: 'Classroom', sublabel: 'Interactive Teaching & Quiz', icon: GraduationCap, badge: 'Edu' },
-    { id: 'remote-support', label: 'Remote Support', sublabel: 'Screen Viewing & Laser Pointer', icon: Headset, badge: 'Assist' },
-    { id: 'studio', label: 'Media Studio', sublabel: 'General Audio & Video', icon: Monitor },
+    { id: 'classroom', label: 'Classroom', sublabel: 'Whiteboard, Notes & Polls', icon: GraduationCap, badge: 'Edu' },
+    { id: 'remote-support', label: 'Remote Support', sublabel: 'Screen Viewer & Laser Pointer', icon: Headset, badge: 'Assist' },
+    { id: 'couple', label: 'Couple Lounge', sublabel: 'Cozy 1-on-1 Audio & Video', icon: Sparkles, badge: '1:1' },
   ];
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -97,6 +99,9 @@ export const CreateRoomPage: React.FC<CreateRoomPageProps> = ({
           password: password.trim() || undefined,
           maxParticipants: Number(maxParticipants),
           roomType,
+          settings: {
+            requireApprovalToJoin: requireApproval,
+          },
         }),
       });
 
@@ -106,6 +111,17 @@ export const CreateRoomPage: React.FC<CreateRoomPageProps> = ({
       }
 
       storageService.savePreferences({ displayName: displayName.trim(), lastJoinedRoomId: data.roomId });
+      try {
+        sessionStorage.setItem(
+          `musica_session_${data.roomId}`,
+          JSON.stringify({
+            roomId: data.roomId,
+            userName: displayName.trim(),
+            password: password.trim() || undefined,
+            hostAuthToken: data.hostAuthToken,
+          })
+        );
+      } catch {}
       notificationService.showToast(`Room created successfully! ID: ${data.roomId}`, 'success', 'Room Ready', 3500);
       onRoomCreated(data.roomId, displayName.trim(), password.trim() || undefined);
     } catch (err: any) {
@@ -116,8 +132,8 @@ export const CreateRoomPage: React.FC<CreateRoomPageProps> = ({
   };
 
   return (
-    <div className="min-h-screen flex flex-col items-center justify-start bg-[#0B1020] text-slate-100 overflow-y-auto p-4 md:p-8">
-      <div className="w-full max-w-xl pb-24">
+    <div className="flex-1 flex flex-col items-center justify-start bg-[#0B1020] text-slate-100 p-4 md:p-8">
+      <div className="w-full max-w-xl pb-8">
         {/* Header */}
         <header className="flex items-center justify-between mb-8 pb-4 border-b border-white/8">
           <Button
@@ -226,6 +242,22 @@ export const CreateRoomPage: React.FC<CreateRoomPageProps> = ({
               <Lock className="w-4 h-4 text-slate-500 absolute left-3.5 top-3.5" />
             </div>
           </div>
+
+          {/* Waiting Room Approval (Opt-in, defaults false per Invariant #2) */}
+          <label className="p-3.5 rounded-xl bg-[#151C2E] border border-white/8 flex items-center justify-between cursor-pointer">
+            <div>
+              <div className="text-xs font-bold text-white">Waiting Room Approval</div>
+              <div className="text-[11px] text-slate-400">
+                Hold guests in the lobby until you admit them
+              </div>
+            </div>
+            <input
+              type="checkbox"
+              checked={requireApproval}
+              onChange={(e) => setRequireApproval(e.target.checked)}
+              className="w-4 h-4 accent-violet-500"
+            />
+          </label>
 
           {/* Capacity Constraint notice */}
           {(roomType === 'private' || roomType === 'remote-support' || roomType === 'couple') ? (

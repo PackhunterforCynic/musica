@@ -155,6 +155,16 @@ export class QueueService {
     return [...reordered];
   }
 
+  public clearRoom(roomId: string): void {
+    this.roomQueues.delete(roomId);
+    this.currentTracks.delete(roomId);
+  }
+
+  public clearAll(): void {
+    this.roomQueues.clear();
+    this.currentTracks.clear();
+  }
+
   private async persistQueue(roomId: string, queue: QueueItem[], currentTrack?: QueueItem | null): Promise<void> {
     await storageService.updateJson<RoomsFileSchema>('rooms.json', (data) => {
       if (data.rooms[roomId]) {

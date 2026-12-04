@@ -31,14 +31,15 @@ export function getBrowserCompatibility(): BrowserInfo {
 
   // Check display media
   const hasDisplayMedia = typeof navigator !== 'undefined' && !!navigator.mediaDevices && typeof navigator.mediaDevices.getDisplayMedia === 'function';
-  if (!hasDisplayMedia) {
+  const isMobileUA = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(ua);
+  if (!hasDisplayMedia && !isMobileUA) {
     warnings.push('Screen sharing (getDisplayMedia) is not supported in this browser version.');
   }
 
   if (name === 'Safari') {
-    warnings.push('Safari has stricter limits on capturing system audio during screen shares. Consider Chrome or Edge for full system audio sharing.');
+    warnings.push('Safari limits system audio capture; you can still stream Device Audio files, camera, and microphone.');
   }
 
-  const isSupported = hasRTC && (hasDisplayMedia || name === 'Safari'); // Safari audience is supported even if share lacks some audio options
+  const isSupported = hasRTC && (hasDisplayMedia || isMobileUA || name === 'Safari');
   return { name, isSupported, warnings };
 }

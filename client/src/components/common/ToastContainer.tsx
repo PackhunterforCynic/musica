@@ -15,7 +15,7 @@ export const ToastContainer: React.FC = () => {
   if (toasts.length === 0) return null;
 
   return (
-    <div className="fixed top-20 right-5 z-50 flex flex-col space-y-3 max-w-sm w-full pointer-events-none">
+    <div className="fixed top-3 pt-safe sm:pt-0 inset-x-3 sm:inset-x-auto sm:top-16 sm:right-5 z-[60] flex flex-col space-y-2 sm:max-w-sm sm:w-full pointer-events-none">
       {toasts.map((toast) => {
         const icons = {
           success: <CheckCircle className="w-5 h-5 text-emerald-400 shrink-0" />,

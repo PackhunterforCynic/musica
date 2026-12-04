@@ -12,13 +12,18 @@ const getServerUrl = (): string => {
     const hostname = window.location.hostname;
     const port = window.location.port;
 
-    // Detect Capacitor (native Android/iOS) environment
-    const isCapacitor = !!(window as any).Capacitor || hostname === 'localhost' || hostname.includes('capacitor');
+    // Detect Capacitor (native Android/iOS) environment without hijacking local Vite dev (:5173/:4173)
+    const isCapacitorNative =
+      Boolean((window as any).Capacitor?.isNativePlatform?.()) ||
+      Boolean((window as any).Capacitor) ||
+      hostname.includes('capacitor') ||
+      (hostname === 'localhost' && !port && window.location.protocol !== 'http:') ||
+      (hostname === 'localhost' && !port);
 
     // 2. If running on Vercel or cloud web frontend, OR in Capacitor native app, route API & Socket.IO to Render backend!
     if (
       hostname.includes('vercel.app') ||
-      isCapacitor ||
+      isCapacitorNative ||
       (!port && !hostname.includes('localhost') && !hostname.includes('127.0.0.1') && !isPrivateIp(hostname))
     ) {
       return 'https://musica-ek31.onrender.com';

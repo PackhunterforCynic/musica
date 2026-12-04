@@ -4,6 +4,8 @@ import { notificationService } from '../../services/NotificationService';
 import { Sidebar } from './Sidebar';
 import { SyncedYouTubePlayer } from './SyncedYouTubePlayer';
 import { extractYouTubeVideoId } from '../../utils/youtube';
+import { formatDuration } from '../../utils/formatters';
+import { mediaService } from '../../services/MediaService';
 import {
   Monitor,
   Volume2,
@@ -82,34 +84,20 @@ export const HostDashboard: React.FC<HostDashboardProps> = ({ studio, onLeave })
   const [micEnabled, setMicEnabled] = useState(true);
   const [isPaused, setIsPaused] = useState(false);
   const [ytInputUrl, setYtInputUrl] = useState('');
+  const [elapsedSeconds, setElapsedSeconds] = useState(0);
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const isSharing = screenShareState === 'Sharing' || screenShareState === 'Preparing';
   const isAudioOnly = Boolean(localShareStream && localShareStream.getVideoTracks().length === 0 && localShareStream.getAudioTracks().length > 0);
   const isYoutubeMode = !!youtubeVideoId;
 
-
-  // Update telemetry automatically based on active streaming state
   useEffect(() => {
-    const timer = setInterval(() => {
-      if (isSharing) {
-        // Compute realistic minor variations in bitrate and cpu during streaming
-        const jitter = Math.floor(Math.random() * 3) - 1;
-        const baseCpu = isAudioOnly ? 12 : 23;
-        const baseBitrate = isAudioOnly ? 0.32 : 2.4;
-        
-        setTelemetry({
-          fps: isAudioOnly ? 0 : 30,
-          bitrateMbps: (baseBitrate + (Math.random() * 0.2 - 0.1)).toFixed(1),
-          latencyMs: Math.max(18, telemetry.latencyMs + jitter),
-          cpuUsage: Math.min(60, Math.max(8, baseCpu + jitter)),
-        });
-      } else {
-        setTelemetry({ fps: 0, bitrateMbps: '0.0', latencyMs: 24, cpuUsage: 14 });
-      }
-    }, 3000);
-    return () => clearInterval(timer);
-  }, [isSharing, isAudioOnly, setTelemetry, telemetry.latencyMs]);
+    const startMs = room?.createdAt ? new Date(room.createdAt).getTime() : Date.now();
+    const tick = () => setElapsedSeconds(Math.max(0, Math.floor((Date.now() - startMs) / 1000)));
+    tick();
+    const id = setInterval(tick, 1000);
+    return () => clearInterval(id);
+  }, [room?.createdAt]);
 
   useEffect(() => {
     if (videoRef.current && localShareStream && !isAudioOnly) {
@@ -128,7 +116,7 @@ export const HostDashboard: React.FC<HostDashboardProps> = ({ studio, onLeave })
   };
 
   const handleCopyLink = () => {
-    const url = `${window.location.origin}/join/${room?.roomId || ''}`;
+    const url = `${window.location.origin}/join?room=${room?.roomId || ''}`;
     navigator.clipboard.writeText(url);
     notificationService.showToast('Invite link copied to clipboard!', 'success', 'Invite Link');
   };
@@ -143,12 +131,11 @@ export const HostDashboard: React.FC<HostDashboardProps> = ({ studio, onLeave })
     }
   };
 
-  // Check if mobile device
-  const isMobile = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent);
+  const supportsScreenShare = mediaService.checkCapabilities().supportsDisplayMedia;
 
   const handleShareScreen = () => {
-    if (isMobile) {
-      notificationService.showToast('Screen sharing is not supported on mobile browsers due to OS restrictions. Please use Audio Only mode.', 'warning', 'Device Not Supported');
+    if (!supportsScreenShare) {
+      notificationService.showToast('Screen sharing is not supported in this browser. Use Audio Only mode or Device Audio streaming.', 'warning', 'Device Not Supported');
       return;
     }
     studio.startScreenShare(systemAudioEnabled, micEnabled);
@@ -166,11 +153,11 @@ export const HostDashboard: React.FC<HostDashboardProps> = ({ studio, onLeave })
             </svg>
           </button>
           <div>
-            <h2 className="text-base font-bold text-white leading-tight">{room?.roomName || 'Design Review'}</h2>
+            <h2 className="text-base font-bold text-white leading-tight">{room?.roomName || 'Musica Studio'}</h2>
             <div className="flex items-center space-x-2 text-sm font-medium text-slate-400">
-              <span>{room?.roomId || 'ABX9'}</span>
+              <span>{room?.roomId}</span>
             </div>
-            <div className="text-sm text-slate-500 mt-0.5">00:12:34</div>
+            <div className="text-sm text-slate-500 mt-0.5 tabular-nums">{formatDuration(elapsedSeconds)}</div>
           </div>
         </div>
 
@@ -237,8 +224,7 @@ export const HostDashboard: React.FC<HostDashboardProps> = ({ studio, onLeave })
             )
           ) : (
             <div className="text-center p-6 space-y-4 max-w-sm w-full">
-              {/* Desktop: full standby with all broadcast options */}
-              {!isMobile && (
+              {supportsScreenShare && (
                 <>
                   <div className="w-16 h-16 rounded-2xl bg-[#1a1f35] border border-slate-700/80 mx-auto flex items-center justify-center text-indigo-400 shadow-[0_0_30px_rgba(99,102,241,0.2)]">
                     <Monitor className="w-8 h-8 opacity-80" />
@@ -266,8 +252,7 @@ export const HostDashboard: React.FC<HostDashboardProps> = ({ studio, onLeave })
                 </>
               )}
 
-              {/* Mobile: only YouTube heading */}
-              {isMobile && (
+              {!supportsScreenShare && (
                 <>
                   <div className="w-14 h-14 rounded-2xl bg-red-600/10 border border-red-500/20 mx-auto flex items-center justify-center text-red-400">
                     <Tv className="w-7 h-7" />
@@ -380,8 +365,8 @@ export const HostDashboard: React.FC<HostDashboardProps> = ({ studio, onLeave })
               handleShareScreen();
             }
           }}
-          disabled={isMobile}
-          className={`flex flex-col items-center justify-center transition-colors ${isSharing && !isAudioOnly ? 'text-emerald-400' : 'text-slate-400 hover:text-indigo-400'} disabled:opacity-30 ${isMobile ? 'hidden' : ''}`}
+          disabled={!supportsScreenShare}
+          className={`flex flex-col items-center justify-center transition-colors ${isSharing && !isAudioOnly ? 'text-emerald-400' : 'text-slate-400 hover:text-indigo-400'} disabled:opacity-30 ${!supportsScreenShare ? 'hidden' : ''}`}
         >
           <Monitor className="w-6 h-6 mb-1" />
           <span className="text-[10px] font-medium">Desktop</span>

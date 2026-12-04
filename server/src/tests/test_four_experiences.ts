@@ -86,6 +86,11 @@ async function runFourExperiencesTest() {
   assert.strictEqual(classRoom.room.maxParticipants, 60);
   console.log(`  ✅ Classroom Room ${classRoom.roomId} created with capacity ${classRoom.room.maxParticipants}.`);
 
+  await roomService.endRoom(privateRoom.roomId, 'Test cleanup');
+  await roomService.endRoom(supportRoom.roomId, 'Test cleanup');
+  await roomService.endRoom(podcastRoom.roomId, 'Test cleanup');
+  await roomService.endRoom(classRoom.roomId, 'Test cleanup');
+
   console.log('\n=================================================================');
   console.log('🎉 ALL 4 CORE ROOM EXPERIENCES VERIFIED SUCCESSFULLY! 🎉');
   console.log('=================================================================');

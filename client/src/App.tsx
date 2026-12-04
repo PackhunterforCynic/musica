@@ -1,21 +1,32 @@
-import React, { useState } from 'react';
+import React, { useState, Suspense, lazy } from 'react';
 import { Routes, Route, useNavigate, Navigate, useParams, useLocation } from 'react-router-dom';
 import { AnimatePresence } from 'motion/react';
+import { Loader2 } from 'lucide-react';
 import { Navbar } from './components/layout/Navbar';
 import { Footer } from './components/layout/Footer';
+import { MobileBottomNav } from './components/layout/MobileBottomNav';
 import { ToastContainer } from './components/common/ToastContainer';
-import { LandingPage } from './pages/LandingPage';
-import { DashboardPage } from './pages/DashboardPage';
-import { CreateRoomPage } from './pages/CreateRoomPage';
-import { JoinRoomPage } from './pages/JoinRoomPage';
-import { RoomPage } from './pages/RoomPage';
 import { AppMotion } from './components/animation/AppMotion';
+
+const LandingPage = lazy(() => import('./pages/LandingPage').then((m) => ({ default: m.LandingPage })));
+const DashboardPage = lazy(() => import('./pages/DashboardPage').then((m) => ({ default: m.DashboardPage })));
+const CreateRoomPage = lazy(() => import('./pages/CreateRoomPage').then((m) => ({ default: m.CreateRoomPage })));
+const JoinRoomPage = lazy(() => import('./pages/JoinRoomPage').then((m) => ({ default: m.JoinRoomPage })));
+const RoomPage = lazy(() => import('./pages/RoomPage').then((m) => ({ default: m.RoomPage })));
 
 interface SessionData {
   roomId: string;
   userName: string;
   password?: string;
+  hostAuthToken?: string;
 }
+
+const PageLoader: React.FC = () => (
+  <div className="flex-1 min-h-0 w-full bg-[#0B1020] flex flex-col items-center justify-center gap-3 text-slate-300">
+    <Loader2 className="w-8 h-8 text-violet-400 animate-spin" />
+    <span className="text-xs font-semibold tracking-wider uppercase text-slate-400">Loading Musica Studio...</span>
+  </div>
+);
 
 const RoomRoute: React.FC<{
   activeSession: SessionData | null;
@@ -25,7 +36,6 @@ const RoomRoute: React.FC<{
   const { roomId } = useParams<{ roomId: string }>();
   const normalizedId = roomId?.trim().toUpperCase();
 
-  // 1. If activeSession in memory matches current route, render immediately
   if (activeSession && activeSession.roomId.toUpperCase() === normalizedId) {
     return (
       <RoomPage
@@ -37,7 +47,6 @@ const RoomRoute: React.FC<{
     );
   }
 
-  // 2. Check sessionStorage so page refreshes never kick the user out
   try {
     const raw = sessionStorage.getItem(`musica_session_${normalizedId}`);
     if (raw) {
@@ -54,11 +63,24 @@ const RoomRoute: React.FC<{
         );
       }
     }
-  } catch (e) {}
+  } catch {}
 
-  // 3. Fallback: redirect to join with room query param so the room ID is prefilled
   return <Navigate to={`/join${normalizedId ? `?room=${normalizedId}` : ''}`} replace />;
 };
+
+const PageShell: React.FC<{
+  currentView: 'landing' | 'create' | 'create-couple' | 'join';
+  onNavigate: (view: 'landing' | 'create' | 'join') => void;
+  children: React.ReactNode;
+}> = ({ currentView, onNavigate, children }) => (
+  <div className="flex-1 min-h-0 flex flex-col bg-[#0B1020] text-slate-100 overflow-hidden">
+    <Navbar onNavigate={onNavigate} currentView={currentView} />
+    <div className="flex-1 min-h-0 overflow-y-auto flex flex-col">
+      <main className="flex-1 flex flex-col">{children}</main>
+      <Footer />
+    </div>
+  </div>
+);
 
 export default function App() {
   const navigate = useNavigate();
@@ -67,17 +89,31 @@ export default function App() {
     try {
       const last = sessionStorage.getItem('musica_last_session');
       if (last) return JSON.parse(last);
-    } catch (e) {}
+    } catch {}
     return null;
   });
 
   const handleRoomCreatedOrJoined = (roomId: string, userName: string, password?: string) => {
-    const session: SessionData = { roomId: roomId.trim().toUpperCase(), userName: userName.trim(), password };
+    const normalizedId = roomId.trim().toUpperCase();
+    let existingHostToken: string | undefined;
+    try {
+      const existingRaw = sessionStorage.getItem(`musica_session_${normalizedId}`);
+      if (existingRaw) {
+        existingHostToken = JSON.parse(existingRaw)?.hostAuthToken;
+      }
+    } catch {}
+
+    const session: SessionData = {
+      roomId: normalizedId,
+      userName: userName.trim(),
+      password,
+      hostAuthToken: existingHostToken,
+    };
     setActiveSession(session);
     try {
       sessionStorage.setItem(`musica_session_${session.roomId}`, JSON.stringify(session));
       sessionStorage.setItem('musica_last_session', JSON.stringify(session));
-    } catch (e) {}
+    } catch {}
     navigate(`/room/${session.roomId}`);
   };
 
@@ -86,87 +122,113 @@ export default function App() {
       try {
         sessionStorage.removeItem(`musica_session_${activeSession.roomId}`);
         sessionStorage.removeItem('musica_last_session');
-      } catch (e) {}
+      } catch {}
     }
     setActiveSession(null);
-    navigate('/');
+    navigate('/dashboard');
   };
 
   return (
     <AppMotion>
-      <ToastContainer />
-      <AnimatePresence mode="wait">
-        <Routes location={location} key={location.pathname}>
-          {/* Landing */}
-          <Route path="/" element={
-            <div className="min-h-screen flex flex-col bg-[#0B1020] text-slate-100">
-              <Navbar onNavigate={(view) => navigate(`/${view === 'landing' ? '' : view}`)} currentView="landing" />
-              <main className="flex-1 flex flex-col">
-                <LandingPage onNavigate={(route) => navigate(route.startsWith('/') ? route : `/${route}`)} />
-              </main>
-              <Footer />
-            </div>
-          } />
-
-          {/* Studio Dashboard */}
-          <Route path="/dashboard" element={<DashboardPage />} />
-
-          {/* Create Studio Room */}
-          <Route path="/create" element={
-            <div className="min-h-screen flex flex-col bg-[#0B1020] text-slate-100">
-              <Navbar onNavigate={(view) => navigate(`/${view === 'landing' ? '' : view}`)} currentView="create" />
-              <main className="flex-1 flex flex-col">
-                <CreateRoomPage
-                  onBack={() => navigate('/dashboard')}
-                  onRoomCreated={handleRoomCreatedOrJoined}
+      <div className="h-dvh-safe w-full flex flex-col bg-[#0B1020] text-slate-100 overflow-hidden">
+        <ToastContainer />
+        <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+          <Suspense fallback={<PageLoader />}>
+            <AnimatePresence mode="wait">
+              <Routes location={location} key={location.pathname}>
+                <Route
+                  path="/"
+                  element={
+                    <PageShell
+                      currentView="landing"
+                      onNavigate={(view) => navigate(`/${view === 'landing' ? '' : view}`)}
+                    >
+                      <LandingPage onNavigate={(route) => navigate(route.startsWith('/') ? route : `/${route}`)} />
+                    </PageShell>
+                  }
                 />
-              </main>
-              <Footer />
-            </div>
-          } />
 
-          {/* Create Couple Room */}
-          <Route path="/create-couple" element={
-            <div className="min-h-screen flex flex-col bg-[#0B1020] text-slate-100">
-              <Navbar onNavigate={(view) => navigate(`/${view === 'landing' ? '' : view}`)} currentView="create-couple" />
-              <main className="flex-1 flex flex-col">
-                <CreateRoomPage
-                  initialRoomType="couple"
-                  onBack={() => navigate('/dashboard')}
-                  onRoomCreated={handleRoomCreatedOrJoined}
+                <Route path="/dashboard" element={<DashboardPage />} />
+
+                <Route
+                  path="/create"
+                  element={
+                    <PageShell
+                      currentView="create"
+                      onNavigate={(view) => navigate(`/${view === 'landing' ? '' : view}`)}
+                    >
+                      <CreateRoomPage
+                        onBack={() => navigate('/dashboard')}
+                        onRoomCreated={handleRoomCreatedOrJoined}
+                      />
+                    </PageShell>
+                  }
                 />
-              </main>
-              <Footer />
-            </div>
-          } />
 
-          {/* Join Room */}
-          <Route path="/join" element={
-            <div className="min-h-screen flex flex-col bg-[#0B1020] text-slate-100">
-              <Navbar onNavigate={(view) => navigate(`/${view === 'landing' ? '' : view}`)} currentView="join" />
-              <main className="flex-1 flex flex-col">
-                <JoinRoomPage
-                  onBack={() => navigate('/dashboard')}
-                  onRoomJoined={handleRoomCreatedOrJoined}
+                <Route
+                  path="/create-couple"
+                  element={
+                    <PageShell
+                      currentView="create-couple"
+                      onNavigate={(view) => navigate(`/${view === 'landing' ? '' : view}`)}
+                    >
+                      <CreateRoomPage
+                        initialRoomType="couple"
+                        onBack={() => navigate('/dashboard')}
+                        onRoomCreated={handleRoomCreatedOrJoined}
+                      />
+                    </PageShell>
+                  }
                 />
-              </main>
-              <Footer />
-            </div>
-          } />
 
-          {/* Room / Stream */}
-          <Route path="/room/:roomId" element={
-            <RoomRoute
-              activeSession={activeSession}
-              onLeave={handleLeaveRoom}
-              onRestoreSession={setActiveSession}
-            />
-          } />
+                <Route
+                  path="/join"
+                  element={
+                    <PageShell
+                      currentView="join"
+                      onNavigate={(view) => navigate(`/${view === 'landing' ? '' : view}`)}
+                    >
+                      <JoinRoomPage
+                        onBack={() => navigate('/dashboard')}
+                        onRoomJoined={handleRoomCreatedOrJoined}
+                      />
+                    </PageShell>
+                  }
+                />
 
-          {/* Catch-all redirect */}
-          <Route path="*" element={<Navigate to="/dashboard" replace />} />
-        </Routes>
-      </AnimatePresence>
+                <Route
+                  path="/join/:roomId"
+                  element={
+                    <PageShell
+                      currentView="join"
+                      onNavigate={(view) => navigate(`/${view === 'landing' ? '' : view}`)}
+                    >
+                      <JoinRoomPage
+                        onBack={() => navigate('/dashboard')}
+                        onRoomJoined={handleRoomCreatedOrJoined}
+                      />
+                    </PageShell>
+                  }
+                />
+
+                <Route
+                  path="/room/:roomId"
+                  element={
+                    <RoomRoute
+                      activeSession={activeSession}
+                      onLeave={handleLeaveRoom}
+                      onRestoreSession={setActiveSession}
+                    />
+                  }
+                />
+
+                <Route path="*" element={<Navigate to="/dashboard" replace />} />
+              </Routes>
+            </AnimatePresence>
+          </Suspense>
+        </div>
+        <MobileBottomNav />
+      </div>
     </AppMotion>
   );
 }

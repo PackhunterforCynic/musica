@@ -11,7 +11,10 @@ import {
   UserPermissions,
   getDefaultPermissions,
   QueueItem,
-  Track,
+  DeviceAudioStreamState,
+  SharedFileMeta,
+  ClassroomPoll,
+  WhiteboardStroke,
 } from '@musica/shared';
 
 export type SidebarTab = 'chat' | 'participants' | 'files' | 'notes' | 'queue';
@@ -57,8 +60,39 @@ export interface RoomState {
   remoteCameraStreams: Record<string, MediaStream>;
   activeSpeakerIds: string[];
   remoteScreenTrack: any | null;
+  canPlaybackAudio: boolean;
+  remoteAudioStream: MediaStream | null;
+  localAudioStream: MediaStream | null;
+  audioStreamState: DeviceAudioStreamState | null;
+  audioQualityMode: 'voice' | 'music';
+  masterVolume: number;
+  isRemoteAudioMuted: boolean;
+  sharedNotes: string;
+  sharedFiles: SharedFileMeta[];
+  activePoll: ClassroomPoll | null;
+  whiteboardStrokes: WhiteboardStroke[];
+  isRecording: boolean;
+  cameraFacingMode: 'user' | 'environment';
+  sharerId: string | null;
+  sharerName: string | null;
 
   // Actions
+  setCanPlaybackAudio: (canPlay: boolean) => void;
+  setRemoteAudioStream: (stream: MediaStream | null) => void;
+  setLocalAudioStream: (stream: MediaStream | null) => void;
+  setAudioStreamState: (state: DeviceAudioStreamState | null) => void;
+  setAudioQualityMode: (mode: 'voice' | 'music') => void;
+  setMasterVolume: (vol: number) => void;
+  setIsRemoteAudioMuted: (muted: boolean) => void;
+  setSharedNotes: (notes: string) => void;
+  setSharedFiles: (files: SharedFileMeta[]) => void;
+  addSharedFile: (file: SharedFileMeta) => void;
+  setActivePoll: (poll: ClassroomPoll | null) => void;
+  setWhiteboardStrokes: (strokes: WhiteboardStroke[]) => void;
+  addWhiteboardStroke: (stroke: WhiteboardStroke) => void;
+  setIsRecording: (recording: boolean) => void;
+  setCameraFacingMode: (mode: 'user' | 'environment') => void;
+  setSharerInfo: (sharerId: string | null, sharerName: string | null) => void;
   setStreamTelemetry: (updates: Partial<StreamTelemetry>) => void;
   setLiveKitConnected: (connected: boolean) => void;
   setLiveKitToken: (token: string | null) => void;
@@ -120,11 +154,11 @@ export const useRoomStore = create<RoomState>((set) => ({
   waitingRoomInfo: null,
   pendingJoinRequests: [],
   streamTelemetry: {
-    fps: 30,
-    bitrateMbps: '2.4',
-    resolution: '1920 x 1080',
-    latencyMs: 28,
-    cpuUsage: 23,
+    fps: 0,
+    bitrateMbps: '0.0',
+    resolution: '—',
+    latencyMs: 0,
+    cpuUsage: 0,
   },
   liveKitConnected: false,
   liveKitToken: null,
@@ -135,6 +169,44 @@ export const useRoomStore = create<RoomState>((set) => ({
   remoteCameraStreams: {},
   activeSpeakerIds: [],
   remoteScreenTrack: null,
+  canPlaybackAudio: true,
+  remoteAudioStream: null,
+  localAudioStream: null,
+  audioStreamState: null,
+  audioQualityMode: 'music',
+  masterVolume: 0.9,
+  isRemoteAudioMuted: false,
+  sharedNotes: '',
+  sharedFiles: [],
+  activePoll: null,
+  whiteboardStrokes: [],
+  isRecording: false,
+  cameraFacingMode: 'user',
+  sharerId: null,
+  sharerName: null,
+
+  setCanPlaybackAudio: (canPlaybackAudio) => set({ canPlaybackAudio }),
+  setRemoteAudioStream: (remoteAudioStream) => set({ remoteAudioStream }),
+  setLocalAudioStream: (localAudioStream) => set({ localAudioStream }),
+  setAudioStreamState: (audioStreamState) => set({ audioStreamState }),
+  setAudioQualityMode: (audioQualityMode) => set({ audioQualityMode }),
+  setMasterVolume: (masterVolume) => set({ masterVolume }),
+  setIsRemoteAudioMuted: (isRemoteAudioMuted) => set({ isRemoteAudioMuted }),
+  setSharedNotes: (sharedNotes) => set({ sharedNotes }),
+  setSharedFiles: (sharedFiles) => set({ sharedFiles }),
+  addSharedFile: (file) =>
+    set((state) => ({
+      sharedFiles: [file, ...state.sharedFiles.filter((f) => f.id !== file.id)].slice(0, 50),
+    })),
+  setActivePoll: (activePoll) => set({ activePoll }),
+  setWhiteboardStrokes: (whiteboardStrokes) => set({ whiteboardStrokes }),
+  addWhiteboardStroke: (stroke) =>
+    set((state) => ({
+      whiteboardStrokes: [...state.whiteboardStrokes.slice(-499), stroke],
+    })),
+  setIsRecording: (isRecording) => set({ isRecording }),
+  setCameraFacingMode: (cameraFacingMode) => set({ cameraFacingMode }),
+  setSharerInfo: (sharerId, sharerName) => set({ sharerId, sharerName }),
 
   setStreamTelemetry: (updates) =>
     set((state) => ({ streamTelemetry: { ...state.streamTelemetry, ...updates } })),
@@ -145,12 +217,15 @@ export const useRoomStore = create<RoomState>((set) => ({
   setIsCameraEnabled: (isCameraEnabled) => set({ isCameraEnabled }),
   setLocalCameraStream: (localCameraStream) => set({ localCameraStream }),
   setRemoteCameraStream: (participantId, stream) =>
-    set((state) => ({
-      remoteCameraStreams: {
-        ...state.remoteCameraStreams,
-        [participantId]: stream ? stream : (undefined as any),
-      },
-    })),
+    set((state) => {
+      const next = { ...state.remoteCameraStreams };
+      if (stream) {
+        next[participantId] = stream;
+      } else {
+        delete next[participantId];
+      }
+      return { remoteCameraStreams: next };
+    }),
   setIsScreenSharing: (isScreenSharing) => set({ isScreenSharing }),
   setActiveSpeakerIds: (activeSpeakerIds) => set({ activeSpeakerIds }),
   setRemoteScreenTrack: (remoteScreenTrack) => set({ remoteScreenTrack }),
@@ -161,7 +236,7 @@ export const useRoomStore = create<RoomState>((set) => ({
         ? {
             ...state.localParticipant,
             role,
-            permissions: getDefaultPermissions(role),
+            permissions: getDefaultPermissions(role, state.room?.roomType),
           }
         : null,
     })),
@@ -189,6 +264,12 @@ export const useRoomStore = create<RoomState>((set) => ({
       youtubeCurrentTime: room?.youtubeCurrentTime !== undefined ? room.youtubeCurrentTime : state.youtubeCurrentTime,
       youtubeIsPlaying: room?.youtubeIsPlaying !== undefined ? room.youtubeIsPlaying : state.youtubeIsPlaying,
       youtubeUpdatedAt: room?.youtubeUpdatedAt !== undefined ? room.youtubeUpdatedAt : state.youtubeUpdatedAt,
+      sharedNotes: room?.sharedNotes !== undefined ? room.sharedNotes : state.sharedNotes,
+      sharedFiles: room?.sharedFiles !== undefined ? room.sharedFiles : state.sharedFiles,
+      audioStreamState: room?.audioStreamState !== undefined ? room.audioStreamState : state.audioStreamState,
+      activePoll: room?.activePoll !== undefined ? room.activePoll : state.activePoll,
+      whiteboardStrokes: room?.whiteboardStrokes !== undefined ? room.whiteboardStrokes : state.whiteboardStrokes,
+      isRecording: room?.isRecording !== undefined ? room.isRecording : state.isRecording,
       isWaitingForHost: false,
     })),
 
@@ -316,15 +397,29 @@ export const useRoomStore = create<RoomState>((set) => ({
       liveKitConnected: false,
       liveKitToken: null,
       isMicMuted: true,
+      isCameraEnabled: false,
       isScreenSharing: false,
+      localCameraStream: null,
+      remoteCameraStreams: {},
       activeSpeakerIds: [],
       remoteScreenTrack: null,
+      canPlaybackAudio: true,
+      remoteAudioStream: null,
+      localAudioStream: null,
+      audioStreamState: null,
+      sharedNotes: '',
+      sharedFiles: [],
+      activePoll: null,
+      whiteboardStrokes: [],
+      isRecording: false,
+      sharerId: null,
+      sharerName: null,
       streamTelemetry: {
-        fps: 30,
-        bitrateMbps: '2.4',
-        resolution: '1920 x 1080',
-        latencyMs: 28,
-        cpuUsage: 23,
+        fps: 0,
+        bitrateMbps: '0.0',
+        resolution: '—',
+        latencyMs: 0,
+        cpuUsage: 0,
       },
     }),
 }));

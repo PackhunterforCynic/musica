@@ -40,7 +40,7 @@ export class SocketService {
     console.log(`[Socket] New connection established: ${socket.id}`);
 
     // JOIN ROOM
-    socket.on(SOCKET_EVENTS.JOIN_ROOM, async (payload: { roomId: string; name: string; password?: string }) => {
+    socket.on(SOCKET_EVENTS.JOIN_ROOM, async (payload: { roomId: string; name: string; password?: string; hostAuthToken?: string }) => {
       try {
         const roomId = payload.roomId.trim().toUpperCase();
         const userName = payload.name.trim();
@@ -48,11 +48,19 @@ export class SocketService {
         // 1. Check if room is recovering from host disconnect
         const sessions = await storageService.readJson<SessionsFileSchema>('sessions.json');
         const recoveringInfo = sessions.recoveringRooms[roomId];
+        const rawRooms = await storageService.readJson<RoomsFileSchema>('rooms.json');
+        const rawRoom = rawRooms.rooms[roomId];
         let role: UserRole = 'audience';
+
+        const matchesHostToken = Boolean(
+          payload.hostAuthToken &&
+            rawRoom?.hostAuthToken &&
+            payload.hostAuthToken === rawRoom.hostAuthToken
+        );
 
         if (recoveringInfo) {
           // If the returning user is the host reconnecting within 60s
-          if (recoveringInfo.previousHostName.toLowerCase() === userName.toLowerCase()) {
+          if (matchesHostToken || recoveringInfo.previousHostName.toLowerCase() === userName.toLowerCase()) {
             role = 'host';
             await this.cancelHostRecovery(roomId);
             socket.emit(SOCKET_EVENTS.HOST_RECOVERED_SUCCESS, { roomId });
@@ -60,9 +68,9 @@ export class SocketService {
             await loggerService.logEvent('HOST_RECOVERED', { roomId, userId: socket.id, userName });
           }
         } else {
-          // Normal join: check if this is host (matches hostName from room creation)
+          // Normal join: check if this is host (matches hostAuthToken or hostName from room creation)
           const roomDetails = await roomService.getRoom(roomId);
-          if (roomDetails.room.hostName.toLowerCase() === userName.toLowerCase()) {
+          if (matchesHostToken || roomDetails.room.hostName.toLowerCase() === userName.toLowerCase()) {
             role = 'host';
           }
         }
@@ -73,7 +81,8 @@ export class SocketService {
         const isPeerToPeerRoom =
           roomData.roomType === 'private' ||
           roomData.roomType === 'couple' ||
-          roomData.roomType === 'remote-support';
+          roomData.roomType === 'remote-support' ||
+          roomData.roomType === 'remote_support';
 
         // Only require waiting room approval if explicitly configured in room settings
         const requireApproval = roomData.settings?.requireApprovalToJoin === true;
@@ -117,12 +126,13 @@ export class SocketService {
         // In 1:1 and remote-support rooms, assign peer as speaker so both can speak & share
         const effectiveRole: UserRole = isPeerToPeerRoom && role !== 'host' ? 'speaker' : role;
 
-        // Register participant
+        // Register participant with roomType-aware permissions
         const participant = await participantService.addParticipant({
           socketId: socket.id,
           roomId,
           name: userName,
           role: effectiveRole,
+          roomType: roomData.roomType,
         });
 
         // Store session info on socket object
@@ -176,11 +186,15 @@ export class SocketService {
       }
     });
 
-    // PRESENCE UPDATE (Speaking, Muted, Away)
-    socket.on(SOCKET_EVENTS.PRESENCE_UPDATE, async (payload: { status: any }) => {
-      const { roomId } = socket.data as SocketData;
+    // PRESENCE UPDATE (Speaking, Muted, Away, Mic/Camera state)
+    socket.on(SOCKET_EVENTS.PRESENCE_UPDATE, async (payload: { status?: any; hasMic?: boolean; hasCamera?: boolean }) => {
+      const { roomId } = (socket.data as SocketData) || {};
       if (!roomId) return;
-      const updated = await participantService.updatePresence(socket.id, payload.status);
+      const updated = await participantService.updatePresence(socket.id, {
+        status: payload.status,
+        hasMic: payload.hasMic,
+        hasCamera: payload.hasCamera,
+      });
       if (updated) {
         this.io?.to(roomId).emit(SOCKET_EVENTS.PARTICIPANT_UPDATED, { participant: updated });
       }
@@ -406,12 +420,15 @@ export class SocketService {
       const targetUser = roster.find((p) => p.id === payload.targetSocketId);
       if (!targetUser) return;
 
+      const roomsFile = await storageService.readJson<RoomsFileSchema>('rooms.json');
+      const roomType = roomsFile.rooms[roomId]?.roomType;
+
       // 1. Demote current host to co-host
-      await participantService.updateRole(socket.id, roomId, 'co-host');
+      const updatedOldHost = await participantService.updateRole(socket.id, roomId, 'co-host', roomType);
       (socket.data as SocketData).role = 'co-host';
 
       // 2. Promote target to host
-      await participantService.updateRole(payload.targetSocketId, roomId, 'host');
+      const updatedTarget = await participantService.updateRole(payload.targetSocketId, roomId, 'host', roomType);
       const targetSocket = this.io?.sockets.sockets.get(payload.targetSocketId);
       if (targetSocket) {
         (targetSocket.data as SocketData).role = 'host';
@@ -432,6 +449,7 @@ export class SocketService {
           participantIdentity: targetUser.id,
           participantName: targetUser.name,
           role: 'host',
+          roomType,
         });
         targetSocket?.emit(SOCKET_EVENTS.SFU_TOKEN_RESPONSE, newHostToken);
       } catch (err: any) {
@@ -445,7 +463,9 @@ export class SocketService {
         newHostId: targetUser.id,
       });
 
-      const updatedTarget = await participantService.updateRole(payload.targetSocketId, roomId, 'host');
+      if (updatedOldHost) {
+        this.io?.to(roomId).emit(SOCKET_EVENTS.PARTICIPANT_UPDATED, { participant: updatedOldHost });
+      }
       if (updatedTarget) {
         this.io?.to(roomId).emit(SOCKET_EVENTS.PARTICIPANT_UPDATED, { participant: updatedTarget });
       }
@@ -486,10 +506,18 @@ export class SocketService {
 
     // SCREEN SHARE STATE CHANGE
     socket.on(SOCKET_EVENTS.SCREEN_SHARE_STATE_CHANGE, async (payload: { state: any }) => {
-      const { roomId, role } = socket.data as SocketData;
-      if (role !== 'host' || !roomId) return;
+      const { roomId, userName } = (socket.data as SocketData) || {};
+      if (!roomId) return;
+      const participant = await participantService.getParticipant(socket.id);
+      if (!participant?.permissions?.canShare && participant?.role !== 'host' && participant?.role !== 'co-host') {
+        return;
+      }
       await roomService.setScreenShareState(roomId, payload.state);
-      socket.to(roomId).emit(SOCKET_EVENTS.SCREEN_SHARE_STATE_UPDATED, { state: payload.state });
+      socket.to(roomId).emit(SOCKET_EVENTS.SCREEN_SHARE_STATE_UPDATED, {
+        state: payload.state,
+        sharerId: socket.id,
+        sharerName: userName,
+      });
     });
 
     // WEBRTC SIGNALING ROUTING (P2P Mesh / Offer-Answer Exchanging)
@@ -547,11 +575,14 @@ export class SocketService {
       const { roomId, userName, role } = (socket.data as SocketData) || {};
       if (!roomId || !userName) return;
       try {
+        const roomsFile = await storageService.readJson<RoomsFileSchema>('rooms.json');
+        const roomType = roomsFile.rooms[roomId]?.roomType;
         const tokenData = await liveKitService.generateToken({
           roomId,
           participantIdentity: socket.id,
           participantName: userName,
           role: role || 'audience',
+          roomType,
         });
         socket.emit(SOCKET_EVENTS.SFU_TOKEN_RESPONSE, tokenData);
       } catch (err: any) {
@@ -574,7 +605,8 @@ export class SocketService {
         const isPeerToPeerRoom =
           roomData.roomType === 'private' ||
           roomData.roomType === 'couple' ||
-          roomData.roomType === 'remote-support';
+          roomData.roomType === 'remote-support' ||
+          roomData.roomType === 'remote_support';
         const effectiveRole: UserRole = isPeerToPeerRoom ? 'speaker' : 'audience';
 
         const participant = await participantService.addParticipant({
@@ -582,6 +614,7 @@ export class SocketService {
           roomId,
           name: pending.userName,
           role: effectiveRole,
+          roomType: roomData.roomType,
         });
 
         (pending.socket.data as SocketData) = { roomId, userName: pending.userName, role: effectiveRole };
@@ -656,32 +689,259 @@ export class SocketService {
       socket.to(roomId).emit(SOCKET_EVENTS.SUPPORT_ANNOTATIONS_CLEAR, {});
     });
 
-    // CLASSROOM LIVE POLL VOTE
-    socket.on(SOCKET_EVENTS.CLASSROOM_POLL_VOTE, (payload: { optionIndex: number }) => {
-      const { roomId } = (socket.data as SocketData) || {};
-      if (!roomId) return;
-      this.io?.to(roomId).emit(SOCKET_EVENTS.CLASSROOM_POLL_BROADCAST, payload);
+    // CLASSROOM LIVE POLL CREATE & VOTE
+    socket.on(SOCKET_EVENTS.CLASSROOM_POLL_CREATE, async (payload: { question: string; options: string[] }) => {
+      const { roomId, role } = (socket.data as SocketData) || {};
+      if (!roomId || (role !== 'host' && role !== 'teacher' && role !== 'co-host')) return;
+      if (!payload.question?.trim() || !Array.isArray(payload.options) || payload.options.length < 2) return;
+
+      const cleanOptions = payload.options.slice(0, 6).map((o) => sanitizeText(String(o).trim().slice(0, 120))).filter(Boolean);
+      if (cleanOptions.length < 2) return;
+
+      const votes: Record<number, number> = {};
+      cleanOptions.forEach((_, idx) => { votes[idx] = 0; });
+
+      const poll = {
+        id: `poll-${Date.now()}`,
+        question: sanitizeText(payload.question.trim().slice(0, 200)),
+        options: cleanOptions,
+        votes,
+        voterIds: [] as string[],
+        active: true,
+        createdAt: new Date().toISOString(),
+      };
+
+      await storageService.updateJson<RoomsFileSchema>('rooms.json', (data) => {
+        if (data.rooms[roomId]) {
+          data.rooms[roomId].activePoll = poll;
+        }
+      });
+
+      this.io?.to(roomId).emit(SOCKET_EVENTS.CLASSROOM_POLL_BROADCAST, { poll });
     });
 
-    // PODCAST PROMOTE SPEAKER
+    socket.on(SOCKET_EVENTS.CLASSROOM_POLL_VOTE, async (payload: { optionIndex: number }) => {
+      const { roomId } = (socket.data as SocketData) || {};
+      if (!roomId || typeof payload.optionIndex !== 'number') return;
+
+      let updatedPoll: any = null;
+      await storageService.updateJson<RoomsFileSchema>('rooms.json', (data) => {
+        const room = data.rooms[roomId];
+        if (!room) return;
+        if (!room.activePoll) {
+          // Initialize fallback 2-option poll if none was explicitly created yet
+          room.activePoll = {
+            id: `poll-${Date.now()}`,
+            question: 'Live Classroom Check',
+            options: ['Option A', 'Option B'],
+            votes: { 0: 0, 1: 0 },
+            voterIds: [],
+            active: true,
+            createdAt: new Date().toISOString(),
+          };
+        }
+        const poll = room.activePoll;
+        poll.voterIds = poll.voterIds || [];
+        if (!poll.voterIds.includes(socket.id) && payload.optionIndex >= 0 && payload.optionIndex < poll.options.length) {
+          poll.voterIds.push(socket.id);
+          poll.votes[payload.optionIndex] = (poll.votes[payload.optionIndex] || 0) + 1;
+        }
+        updatedPoll = poll;
+      });
+
+      this.io?.to(roomId).emit(SOCKET_EVENTS.CLASSROOM_POLL_BROADCAST, {
+        optionIndex: payload.optionIndex,
+        poll: updatedPoll,
+      });
+    });
+
+    // COLLABORATIVE WHITEBOARD
+    socket.on(SOCKET_EVENTS.WHITEBOARD_STROKE, async (payload: { stroke: any }) => {
+      const { roomId, userName } = (socket.data as SocketData) || {};
+      if (!roomId || !payload.stroke || !Array.isArray(payload.stroke.points)) return;
+
+      const stroke = {
+        id: String(payload.stroke.id || `wb-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`),
+        points: payload.stroke.points.slice(0, 500),
+        color: String(payload.stroke.color || '#8B5CF6').slice(0, 24),
+        width: Math.min(20, Math.max(1, Number(payload.stroke.width) || 3)),
+        authorName: userName || 'Participant',
+      };
+
+      await storageService.updateJson<RoomsFileSchema>('rooms.json', (data) => {
+        const room = data.rooms[roomId];
+        if (room) {
+          room.whiteboardStrokes = [...(room.whiteboardStrokes || []).slice(-499), stroke];
+        }
+      });
+
+      socket.to(roomId).emit(SOCKET_EVENTS.WHITEBOARD_STROKE, { stroke });
+    });
+
+    socket.on(SOCKET_EVENTS.WHITEBOARD_CLEAR, async () => {
+      const { roomId, role } = (socket.data as SocketData) || {};
+      if (!roomId || (role !== 'host' && role !== 'teacher' && role !== 'co-host')) return;
+
+      await storageService.updateJson<RoomsFileSchema>('rooms.json', (data) => {
+        if (data.rooms[roomId]) {
+          data.rooms[roomId].whiteboardStrokes = [];
+        }
+      });
+
+      this.io?.to(roomId).emit(SOCKET_EVENTS.WHITEBOARD_CLEAR, {});
+    });
+
+    // PODCAST PROMOTE / DEMOTE SPEAKER & RECORDING
     socket.on(SOCKET_EVENTS.PODCAST_PROMOTE_SPEAKER, async (payload: { participantId: string }) => {
       const { roomId, role } = (socket.data as SocketData) || {};
-      if (role !== 'host' || !roomId || !payload.participantId) return;
+      if ((role !== 'host' && role !== 'co-host') || !roomId || !payload.participantId) return;
 
-      await participantService.updateRole(payload.participantId, roomId, 'speaker');
-      this.io?.to(roomId).emit(SOCKET_EVENTS.PARTICIPANT_UPDATED, {
-        participantId: payload.participantId,
-        updates: { role: 'speaker' },
-      });
+      const roomsFile = await storageService.readJson<RoomsFileSchema>('rooms.json');
+      const roomType = roomsFile.rooms[roomId]?.roomType;
+      const updated = await participantService.updateRole(payload.participantId, roomId, 'speaker', roomType);
+      const targetSocket = this.io?.sockets.sockets.get(payload.participantId);
+      if (targetSocket) {
+        (targetSocket.data as SocketData).role = 'speaker';
+      }
+
+      if (updated) {
+        this.io?.to(roomId).emit(SOCKET_EVENTS.PARTICIPANT_UPDATED, { participant: updated });
+      }
       try {
         const token = await liveKitService.generateToken({
           roomId,
           participantIdentity: payload.participantId,
-          participantName: 'Speaker',
+          participantName: updated?.name || 'Speaker',
           role: 'speaker',
+          roomType,
         });
         this.io?.to(payload.participantId).emit(SOCKET_EVENTS.SFU_TOKEN_RESPONSE, token);
       } catch (err) {}
+    });
+
+    socket.on(SOCKET_EVENTS.PODCAST_DEMOTE_SPEAKER, async (payload: { participantId: string }) => {
+      const { roomId, role } = (socket.data as SocketData) || {};
+      if ((role !== 'host' && role !== 'co-host') || !roomId || !payload.participantId) return;
+
+      const roomsFile = await storageService.readJson<RoomsFileSchema>('rooms.json');
+      const roomType = roomsFile.rooms[roomId]?.roomType;
+      const updated = await participantService.updateRole(payload.participantId, roomId, 'audience', roomType);
+      const targetSocket = this.io?.sockets.sockets.get(payload.participantId);
+      if (targetSocket) {
+        (targetSocket.data as SocketData).role = 'audience';
+      }
+
+      if (updated) {
+        this.io?.to(roomId).emit(SOCKET_EVENTS.PARTICIPANT_UPDATED, { participant: updated });
+      }
+      try {
+        const token = await liveKitService.generateToken({
+          roomId,
+          participantIdentity: payload.participantId,
+          participantName: updated?.name || 'Listener',
+          role: 'audience',
+          roomType,
+        });
+        this.io?.to(payload.participantId).emit(SOCKET_EVENTS.SFU_TOKEN_RESPONSE, token);
+      } catch (err) {}
+    });
+
+    socket.on(SOCKET_EVENTS.PODCAST_RECORDING_CHANGE, async (payload: { isRecording: boolean }) => {
+      const { roomId, role } = (socket.data as SocketData) || {};
+      if ((role !== 'host' && role !== 'co-host') || !roomId) return;
+      const isRecording = Boolean(payload.isRecording);
+      await storageService.updateJson<RoomsFileSchema>('rooms.json', (data) => {
+        if (data.rooms[roomId]) {
+          data.rooms[roomId].isRecording = isRecording;
+        }
+      });
+      this.io?.to(roomId).emit(SOCKET_EVENTS.PODCAST_RECORDING_UPDATED, { isRecording });
+    });
+
+    // COLLABORATIVE NOTES, FILES, DEVICE AUDIO STREAM & ROOM SETTINGS
+    socket.on(SOCKET_EVENTS.NOTES_UPDATE, async (payload: { notes: string }) => {
+      const { roomId, userName } = (socket.data as SocketData) || {};
+      if (!roomId || typeof payload.notes !== 'string') return;
+      const cleanNotes = payload.notes.slice(0, 10000);
+      await storageService.updateJson<RoomsFileSchema>('rooms.json', (data) => {
+        if (data.rooms[roomId]) {
+          data.rooms[roomId].sharedNotes = cleanNotes;
+        }
+      });
+      socket.to(roomId).emit(SOCKET_EVENTS.NOTES_UPDATED, {
+        notes: cleanNotes,
+        updatedBy: userName,
+      });
+    });
+
+    socket.on(SOCKET_EVENTS.FILE_SHARE, async (payload: { file: any }) => {
+      const { roomId, userName } = (socket.data as SocketData) || {};
+      if (!roomId || !payload.file?.name) return;
+
+      const fileMeta = {
+        id: String(payload.file.id || `file-${Date.now()}`),
+        name: sanitizeText(String(payload.file.name).slice(0, 160)),
+        size: String(payload.file.size || '0 KB').slice(0, 32),
+        mimeType: payload.file.mimeType ? String(payload.file.mimeType).slice(0, 120) : undefined,
+        dataUrl:
+          typeof payload.file.dataUrl === 'string' && payload.file.dataUrl.length <= 1_500_000
+            ? payload.file.dataUrl
+            : undefined,
+        url: typeof payload.file.url === 'string' ? payload.file.url.slice(0, 1000) : undefined,
+        uploadedBy: userName || 'Participant',
+        timestamp: new Date().toISOString(),
+      };
+
+      await storageService.updateJson<RoomsFileSchema>('rooms.json', (data) => {
+        const room = data.rooms[roomId];
+        if (room) {
+          room.sharedFiles = [fileMeta, ...(room.sharedFiles || [])].slice(0, 50);
+        }
+      });
+
+      this.io?.to(roomId).emit(SOCKET_EVENTS.FILE_SHARED, { file: fileMeta });
+    });
+
+    socket.on(SOCKET_EVENTS.AUDIO_STREAM_UPDATE, async (payload: { audioStreamState: any }) => {
+      const { roomId, userName } = (socket.data as SocketData) || {};
+      if (!roomId) return;
+      const participant = await participantService.getParticipant(socket.id);
+      if (!participant?.permissions?.canBroadcastAudio && participant?.role !== 'host') return;
+
+      const state = payload.audioStreamState
+        ? {
+            isActive: Boolean(payload.audioStreamState.isActive),
+            sourceType: payload.audioStreamState.sourceType || 'file',
+            title: sanitizeText(String(payload.audioStreamState.title || 'Live Device Audio').slice(0, 160)),
+            artist: payload.audioStreamState.artist
+              ? sanitizeText(String(payload.audioStreamState.artist).slice(0, 120))
+              : undefined,
+            isPlaying: Boolean(payload.audioStreamState.isPlaying),
+            currentTime: typeof payload.audioStreamState.currentTime === 'number' ? payload.audioStreamState.currentTime : undefined,
+            duration: typeof payload.audioStreamState.duration === 'number' ? payload.audioStreamState.duration : undefined,
+            publisherId: socket.id,
+            publisherName: userName || 'Broadcaster',
+            qualityMode: payload.audioStreamState.qualityMode === 'music' ? 'music' : 'voice',
+            updatedAt: Date.now(),
+          }
+        : null;
+
+      await storageService.updateJson<RoomsFileSchema>('rooms.json', (data) => {
+        if (data.rooms[roomId]) {
+          data.rooms[roomId].audioStreamState = state as any;
+        }
+      });
+
+      this.io?.to(roomId).emit(SOCKET_EVENTS.AUDIO_STREAM_UPDATED, { audioStreamState: state });
+    });
+
+    socket.on(SOCKET_EVENTS.ROOM_SETTINGS_UPDATE, async (payload: { settings: any }) => {
+      const { roomId, role } = (socket.data as SocketData) || {};
+      if (role !== 'host' || !roomId || !payload.settings) return;
+      const updatedSettings = await roomService.updateSettings(roomId, payload.settings);
+      if (updatedSettings) {
+        this.io?.to(roomId).emit(SOCKET_EVENTS.ROOM_SETTINGS_UPDATED, { settings: updatedSettings });
+      }
     });
 
     // LEAVE ROOM
@@ -775,9 +1035,33 @@ export class SocketService {
     console.log(`[SocketService] Host recovery cancelled for room ${roomId} - Host successfully reconnected.`);
   }
 
-  public notifyRoomEnded(roomId: string): void {
-    this.io?.to(roomId).emit(SOCKET_EVENTS.ROOM_ENDED_BY_HOST, { reason: 'Room expired or closed by background cleanup.' });
-    this.io?.socketsLeave(roomId);
+  public notifyRoomEnded(roomId: string, reason = 'Room expired or closed.'): void {
+    if (this.recoveryTimers.has(roomId)) {
+      clearTimeout(this.recoveryTimers.get(roomId)!);
+      this.recoveryTimers.delete(roomId);
+    }
+
+    const pending = this.pendingJoinRequests.get(roomId);
+    if (pending) {
+      pending.forEach((entry) => {
+        entry.socket.emit(SOCKET_EVENTS.ROOM_ENDED_BY_HOST, { reason });
+      });
+      this.pendingJoinRequests.delete(roomId);
+    }
+
+    if (this.io) {
+      this.io.to(roomId).emit(SOCKET_EVENTS.ROOM_ENDED_BY_HOST, { reason });
+      const roomSockets = this.io.sockets.adapter.rooms.get(roomId);
+      if (roomSockets) {
+        for (const sid of roomSockets) {
+          const s = this.io.sockets.sockets.get(sid);
+          if (s && s.data) {
+            delete s.data.roomId;
+          }
+        }
+      }
+      this.io.socketsLeave(roomId);
+    }
   }
 }
 

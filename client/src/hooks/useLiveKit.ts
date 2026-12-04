@@ -40,6 +40,14 @@ export function useLiveKit() {
     await liveKitManager.disconnect();
   }, []);
 
+  const unlockAudio = useCallback(async () => {
+    return await liveKitManager.unlockAudioPlayback();
+  }, []);
+
+  const flipCamera = useCallback(async () => {
+    await liveKitManager.flipCamera();
+  }, []);
+
   return {
     room,
     isConnected: liveKitConnected,
@@ -54,6 +62,8 @@ export function useLiveKit() {
     startScreenShare,
     stopScreenShare,
     startAudioOnlyBroadcast,
+    unlockAudio,
+    flipCamera,
     connect,
     disconnect,
   };

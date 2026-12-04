@@ -120,7 +120,16 @@ export class PeerManager {
     pc.ontrack = (event) => {
       console.log('[PeerManager] Received remote broadcast stream track:', event.streams);
       if (event.streams && event.streams[0]) {
-        useRoomStore.getState().setRemoteMediaStream(event.streams[0]);
+        const stream = event.streams[0];
+        if (stream.getVideoTracks().length > 0) {
+          useRoomStore.getState().setRemoteMediaStream(stream);
+        }
+        if (stream.getAudioTracks().length > 0) {
+          useRoomStore.getState().setRemoteAudioStream(stream);
+          if (stream.getVideoTracks().length === 0) {
+            useRoomStore.getState().setRemoteMediaStream(stream);
+          }
+        }
       }
     };
 

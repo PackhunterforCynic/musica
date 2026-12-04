@@ -46,10 +46,13 @@ export class LiveKitService {
 
     // In 1:1 calls and remote support, both peers must have full media publishing rights
     const isPeerToPeerExperience =
-      roomType === 'private' || roomType === 'couple' || roomType === 'remote-support';
+      roomType === 'private' ||
+      roomType === 'couple' ||
+      roomType === 'remote-support' ||
+      roomType === 'remote_support';
 
-    const isHostOrOwner = role === 'host' || role === 'owner';
-    const isCoHost = role === 'co-host';
+    const isHostOrOwner = role === 'host' || role === 'owner' || role === 'teacher';
+    const isCoHost = role === 'co-host' || role === 'co_host';
     const isDj = role === 'dj';
     const isSpeaker = role === 'speaker';
 
@@ -61,7 +64,7 @@ export class LiveKitService {
     if (canPublish) {
       canPublishSources.push(TrackSource.MICROPHONE);
     }
-    if (isPeerToPeerExperience || isHostOrOwner || isCoHost || isDj) {
+    if (isPeerToPeerExperience || isHostOrOwner || isCoHost || isDj || isSpeaker) {
       canPublishSources.push(TrackSource.SCREEN_SHARE);
       canPublishSources.push(TrackSource.SCREEN_SHARE_AUDIO);
     }

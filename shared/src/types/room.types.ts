@@ -1,5 +1,13 @@
 import { ParticipantRole, UserRole, Participant } from './participant.types';
-import { QueueItem, DJSession, PlaybackState } from './session.types';
+import {
+  QueueItem,
+  DJSession,
+  PlaybackState,
+  DeviceAudioStreamState,
+  SharedFileMeta,
+  ClassroomPoll,
+  WhiteboardStroke,
+} from './session.types';
 
 export type RoomType =
   | 'private'
@@ -85,5 +93,11 @@ export interface Room {
   youtubeUpdatedAt?: number;
   djSession?: DJSession;
   playbackState?: PlaybackState;
+  sharedNotes?: string;
+  sharedFiles?: SharedFileMeta[];
+  audioStreamState?: DeviceAudioStreamState | null;
+  activePoll?: ClassroomPoll | null;
+  whiteboardStrokes?: WhiteboardStroke[];
+  isRecording?: boolean;
   participants: Participant[];
 }

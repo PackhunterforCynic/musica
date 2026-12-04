@@ -78,8 +78,42 @@ export interface ClassroomPoll {
   question: string;
   options: string[];
   votes: Record<number, number>;
+  voterIds?: string[];
   active: boolean;
   createdAt: string;
+}
+
+export interface DeviceAudioStreamState {
+  isActive: boolean;
+  sourceType: 'mic' | 'system' | 'file' | 'mixed';
+  title: string;
+  artist?: string;
+  isPlaying: boolean;
+  currentTime?: number;
+  duration?: number;
+  publisherId: string;
+  publisherName: string;
+  qualityMode: 'voice' | 'music';
+  updatedAt: number;
+}
+
+export interface SharedFileMeta {
+  id: string;
+  name: string;
+  size: string;
+  mimeType?: string;
+  dataUrl?: string;
+  url?: string;
+  uploadedBy: string;
+  timestamp: string;
+}
+
+export interface WhiteboardStroke {
+  id: string;
+  points: Array<{ x: number; y: number }>;
+  color: string;
+  width: number;
+  authorName: string;
 }
 
 export interface ClassroomState {

@@ -68,34 +68,34 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onNavigate }) => {
   };
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#0B1020] text-slate-100 overflow-x-hidden">
+    <div className="flex-1 flex flex-col bg-[#0B1020] text-slate-100 overflow-x-hidden">
       {/* Background Glow Elements */}
       <div className="fixed top-0 left-1/2 -translate-x-1/2 w-full max-w-7xl h-[500px] pointer-events-none overflow-hidden z-0">
         <div className="absolute top-[-100px] left-1/4 w-[500px] h-[500px] bg-violet-600/15 rounded-full blur-[140px]" />
         <div className="absolute top-[50px] right-1/4 w-[450px] h-[450px] bg-cyan-500/10 rounded-full blur-[140px]" />
       </div>
 
-      <div className="relative z-10 flex-1 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 flex flex-col justify-between">
+      <div className="relative z-10 flex-1 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-12 flex flex-col justify-between">
         {/* HERO SECTION */}
-        <section className="text-center max-w-4xl mx-auto pt-6 pb-14 space-y-6">
+        <section className="text-center max-w-4xl mx-auto pt-2 sm:pt-6 pb-10 sm:pb-14 space-y-5 sm:space-y-6">
           <motion.div
             initial={{ opacity: 0, y: -10 }}
             animate={{ opacity: 1, y: 0 }}
             className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-violet-500/10 border border-violet-500/25 text-violet-300 text-xs font-semibold shadow-inner"
           >
             <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-            <span>Musica 2.0 • LiveKit SFU + Supabase Real-Time</span>
+            <span>Musica 2.0 • Device Audio, Screen Share & Mobile UI</span>
           </motion.div>
 
           <motion.h1
             initial={{ opacity: 0, y: 15 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ delay: 0.1 }}
-            className="text-4xl sm:text-6xl font-black tracking-tight text-white leading-tight"
+            className="text-3xl sm:text-6xl font-black tracking-tight text-white leading-tight"
           >
-            Listen together. Watch together.{' '}
+            Stream device audio. Share screens.{' '}
             <span className="bg-clip-text text-transparent bg-gradient-to-r from-violet-400 via-fuchsia-300 to-cyan-400">
-              Connect in real time.
+              Connect everywhere.
             </span>
           </motion.h1>
 
@@ -103,9 +103,9 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onNavigate }) => {
             initial={{ opacity: 0, y: 15 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ delay: 0.2 }}
-            className="text-base sm:text-lg text-slate-300 max-w-2xl mx-auto leading-relaxed"
+            className="text-sm sm:text-lg text-slate-300 max-w-2xl mx-auto leading-relaxed"
           >
-            A high-performance real-time platform engineered with four dedicated room experiences: 1-to-1 encrypted calls, podcast broadcasting, interactive online classrooms, and remote screen assistance.
+            Ultra-low latency studio with live device audio streaming, HD screen sharing, synchronized watch parties, podcast stages, classrooms, and remote support — built for desktop and mobile screens.
           </motion.p>
 
           {/* ACTION ROW / QUICK JOIN BAR */}

@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
-import { useSearchParams } from 'react-router-dom';
-import { Headphones, Lock, ArrowLeft, Loader2, Sparkles } from 'lucide-react';
+import { useSearchParams, useParams } from 'react-router-dom';
+import { Lock, Loader2, Eye, EyeOff, Users, Radio, Shield } from 'lucide-react';
 import { formatRoomIdInput, validateRoomId } from '../utils/formatters';
 import { storageService } from '../services/StorageService';
 import { notificationService } from '../services/NotificationService';
@@ -11,19 +11,61 @@ interface JoinRoomPageProps {
   onRoomJoined: (roomId: string, userName: string, password?: string) => void;
 }
 
+interface RoomPreview {
+  roomId: string;
+  roomName: string;
+  hostName: string;
+  roomType: string;
+  participants: number;
+  maxParticipants: number;
+  locked: boolean;
+  hasPassword?: boolean;
+}
+
 export const JoinRoomPage: React.FC<JoinRoomPageProps> = ({ onBack, onRoomJoined }) => {
   const [searchParams] = useSearchParams();
-  const queryRoom = searchParams.get('room');
+  const { roomId: paramRoom } = useParams<{ roomId?: string }>();
+  const queryRoom = paramRoom || searchParams.get('room');
   const prefs = storageService.getPreferences();
-  const [roomId, setRoomId] = useState(queryRoom ? queryRoom.toUpperCase().slice(0, 4) : prefs.lastJoinedRoomId || '');
+
+  const [roomId, setRoomId] = useState(
+    queryRoom ? formatRoomIdInput(queryRoom) : prefs.lastJoinedRoomId || ''
+  );
   const [displayName, setDisplayName] = useState(prefs.displayName || '');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [requiresPassword, setRequiresPassword] = useState(false);
+  const [roomPreview, setRoomPreview] = useState<RoomPreview | null>(null);
+  const [previewError, setPreviewError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
 
+  useEffect(() => {
+    if (!validateRoomId(roomId)) {
+      setRoomPreview(null);
+      setPreviewError(null);
+      return;
+    }
+
+    const controller = new AbortController();
+    fetch(`${API_BASE_URL}/rooms/${roomId}`, { signal: controller.signal })
+      .then((r) => r.json())
+      .then((data) => {
+        if (data && data.roomId) {
+          setRoomPreview(data);
+          setPreviewError(null);
+          if (data.hasPassword) setRequiresPassword(true);
+        } else {
+          setRoomPreview(null);
+          setPreviewError(data?.error || 'Room not found');
+        }
+      })
+      .catch(() => {});
+
+    return () => controller.abort();
+  }, [roomId]);
+
   const handleRoomIdChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const formatted = formatRoomIdInput(e.target.value);
-    setRoomId(formatted);
+    setRoomId(formatRoomIdInput(e.target.value));
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -68,107 +110,122 @@ export const JoinRoomPage: React.FC<JoinRoomPageProps> = ({ onBack, onRoomJoined
   };
 
   return (
-    <div className="min-h-screen flex flex-col items-center justify-start relative bg-[#0B1020] text-slate-100 overflow-y-auto">
-      <div className="w-full max-w-md px-6 py-6 pb-32">
-        {/* Header */}
-        <header className="flex items-center justify-between mb-8 relative">
-          <button onClick={onBack} className="p-2 -ml-2 text-slate-300">
+    <div className="flex-1 flex flex-col items-center justify-start relative bg-[#0B1020] text-slate-100">
+      <div className="w-full max-w-md px-5 py-6 pb-8">
+        <header className="flex items-center justify-between mb-7 relative">
+          <button onClick={onBack} className="p-2 -ml-2 text-slate-300 hover:text-white" aria-label="Go back">
             <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
               <polyline points="15 18 9 12 15 6"></polyline>
             </svg>
           </button>
-          <h2 className="text-lg font-bold text-white absolute left-1/2 -translate-x-1/2">Join Room</h2>
-          <div className="w-10"></div> {/* Placeholder for balance */}
+          <h2 className="text-lg font-bold text-white">Join Room</h2>
+          <div className="w-8" />
         </header>
 
-        <form onSubmit={handleSubmit} className="space-y-6">
+        <form id="join-room-form" onSubmit={handleSubmit} className="space-y-5">
           {/* Room ID */}
           <div className="space-y-2">
-            <label className="block text-sm text-slate-300">Room ID</label>
-            <div className="relative">
-              <div className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none">
-                <svg className="w-5 h-5 text-slate-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect>
-                  <line x1="3" y1="9" x2="21" y2="9"></line>
-                  <line x1="9" y1="21" x2="9" y2="9"></line>
-                </svg>
-              </div>
-              <input
-                type="text"
-                required
-                placeholder="ABX9"
-                value={roomId}
-                onChange={handleRoomIdChange}
-                className="w-full pl-12 pr-4 py-4 rounded-xl bg-[#101423] border border-slate-800 text-white placeholder-slate-500 focus:outline-none focus:border-indigo-500 transition-colors uppercase tracking-widest font-mono"
-              />
-            </div>
+            <label className="block text-xs font-bold uppercase tracking-wider text-slate-300">Room ID</label>
+            <input
+              type="text"
+              required
+              maxLength={4}
+              placeholder="ABX9"
+              value={roomId}
+              onChange={handleRoomIdChange}
+              className="w-full px-4 py-4 rounded-xl bg-[#101423] border border-slate-800 text-white placeholder-slate-500 focus:outline-none focus:border-violet-500 transition-colors uppercase tracking-[0.3em] text-center text-lg font-bold font-mono"
+            />
           </div>
+
+          {/* Live Room Lookup Preview */}
+          {roomPreview && (
+            <div className="p-3.5 rounded-2xl bg-violet-600/10 border border-violet-500/30 space-y-1.5">
+              <div className="flex items-center justify-between">
+                <span className="text-sm font-bold text-white flex items-center gap-1.5">
+                  <Radio className="w-4 h-4 text-emerald-400 animate-pulse" />
+                  {roomPreview.roomName}
+                </span>
+                <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-violet-500/20 text-violet-300">
+                  {roomPreview.roomType}
+                </span>
+              </div>
+              <div className="flex items-center justify-between text-xs text-slate-300">
+                <span>Host: {roomPreview.hostName}</span>
+                <span className="flex items-center gap-1">
+                  <Users className="w-3.5 h-3.5 text-cyan-400" />
+                  {roomPreview.participants} / {roomPreview.maxParticipants}
+                </span>
+              </div>
+              {roomPreview.locked && (
+                <div className="text-[11px] text-amber-300 flex items-center gap-1 pt-1">
+                  <Shield className="w-3.5 h-3.5" /> This room is currently locked by the host.
+                </div>
+              )}
+            </div>
+          )}
+
+          {previewError && validateRoomId(roomId) && (
+            <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/25 text-xs text-rose-300">
+              {previewError}
+            </div>
+          )}
 
           {/* Display Name */}
           <div className="space-y-2">
-            <label className="block text-sm text-slate-300">Your Display Name</label>
-            <div className="relative">
-              <div className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none">
-                <svg className="w-5 h-5 text-slate-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
-                </svg>
-              </div>
-              <input
-                type="text"
-                required
-                placeholder="Taylor"
-                value={displayName}
-                onChange={(e) => setDisplayName(e.target.value)}
-                className="w-full pl-12 pr-4 py-4 rounded-xl bg-[#101423] border border-slate-800 text-white placeholder-slate-500 focus:outline-none focus:border-indigo-500 transition-colors"
-              />
-            </div>
+            <label className="block text-xs font-bold uppercase tracking-wider text-slate-300">Your Display Name</label>
+            <input
+              type="text"
+              required
+              placeholder="Alex"
+              value={displayName}
+              onChange={(e) => setDisplayName(e.target.value)}
+              className="w-full px-4 py-3.5 rounded-xl bg-[#101423] border border-slate-800 text-white placeholder-slate-500 focus:outline-none focus:border-violet-500 transition-colors"
+            />
           </div>
 
           {/* Password */}
           <div className="space-y-2">
-            <label className="block text-sm text-slate-300">Password (if required)</label>
+            <label className="block text-xs font-bold uppercase tracking-wider text-slate-300">
+              Password {requiresPassword ? '(Required)' : '(If Protected)'}
+            </label>
             <div className="relative">
               <div className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none">
-                <Lock className="w-5 h-5 text-slate-500" />
+                <Lock className="w-4 h-4 text-slate-500" />
               </div>
               <input
-                type="password"
+                type={showPassword ? 'text' : 'password'}
                 required={requiresPassword}
-                placeholder="Enter password"
+                placeholder="Enter room password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                className="w-full pl-12 pr-12 py-4 rounded-xl bg-[#101423] border border-slate-800 text-white placeholder-slate-500 focus:outline-none focus:border-indigo-500 transition-colors"
+                className="w-full pl-11 pr-11 py-3.5 rounded-xl bg-[#101423] border border-slate-800 text-white placeholder-slate-500 focus:outline-none focus:border-violet-500 transition-colors"
               />
-              <div className="absolute inset-y-0 right-0 pr-4 flex items-center">
-                <svg className="w-5 h-5 text-slate-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
-                </svg>
-              </div>
+              <button
+                type="button"
+                onClick={() => setShowPassword((prev) => !prev)}
+                className="absolute inset-y-0 right-0 pr-3.5 flex items-center text-slate-400 hover:text-white"
+                aria-label={showPassword ? 'Hide password' : 'Show password'}
+              >
+                {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+              </button>
             </div>
           </div>
 
+          <button
+            type="submit"
+            disabled={isLoading || Boolean(roomPreview?.locked)}
+            className="w-full py-4 rounded-2xl bg-gradient-to-r from-violet-600 to-indigo-600 hover:from-violet-500 hover:to-indigo-500 font-bold text-white flex items-center justify-center space-x-2 shadow-xl shadow-violet-600/25 disabled:opacity-50 transition-all"
+          >
+            {isLoading ? <Loader2 className="w-5 h-5 animate-spin" /> : <span>Enter Studio Room</span>}
+          </button>
         </form>
 
-        {/* Info Box */}
-        <div className="mt-20 p-4 rounded-xl border border-indigo-500/20 bg-indigo-500/5 flex items-start space-x-3">
+        <div className="mt-6 p-4 rounded-xl border border-indigo-500/20 bg-indigo-500/5 flex items-start space-x-3">
           <div className="w-5 h-5 mt-0.5 rounded-full border border-indigo-400 flex items-center justify-center text-indigo-400 text-xs shrink-0 font-bold">i</div>
           <p className="text-xs text-slate-400 leading-relaxed">
-            Ask the host for the Room ID and password (if required).
+            Ask the host for the 4-character Room ID and password (if enabled). The studio layout adapts automatically to desktop, tablet, and mobile screens.
           </p>
         </div>
-
-        {/* Fixed Bottom Button */}
-        <div className="fixed bottom-0 left-0 w-full p-6 bg-gradient-to-t from-[#050511] via-[#050511] to-transparent z-20">
-          <button
-            onClick={handleSubmit}
-            disabled={isLoading}
-            className="w-full max-w-md mx-auto py-4 rounded-full bg-gradient-to-r from-indigo-500 to-purple-500 font-semibold text-white flex items-center justify-center space-x-2 shadow-[0_0_20px_rgba(99,102,241,0.3)] disabled:opacity-50"
-          >
-            {isLoading ? <Loader2 className="w-5 h-5 animate-spin" /> : <span>Join Room</span>}
-          </button>
-        </div>
-
       </div>
     </div>
   );

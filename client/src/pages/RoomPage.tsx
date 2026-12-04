@@ -1,8 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useWebRTCStudio } from '../webrtc/useWebRTCStudio';
 import { useRoomStore, useIsHost } from '../store/roomStore';
-import { HostDashboard } from '../components/studio/HostDashboard';
-import { AudienceInterface } from '../components/studio/AudienceInterface';
 import { CoupleRoomInterface } from '../components/studio/CoupleRoomInterface';
 import { PrivateRoomStage } from '../components/studio/PrivateRoomStage';
 import { PodcastRoomStage } from '../components/studio/PodcastRoomStage';
@@ -10,7 +8,7 @@ import { ClassroomStage } from '../components/studio/ClassroomStage';
 import { RemoteSupportStage } from '../components/studio/RemoteSupportStage';
 import { StudioStage } from '../components/studio/StudioStage';
 import { ReactionsOverlay } from '../components/studio/ReactionsOverlay';
-import { Loader2 } from 'lucide-react';
+import { Loader2, Volume2, AlertTriangle } from 'lucide-react';
 
 interface RoomPageProps {
   roomId: string;
@@ -37,8 +35,20 @@ export const RoomPage: React.FC<RoomPageProps> = ({ roomId, userName, password, 
   const isCameraEnabled = useRoomStore((s) => s.isCameraEnabled);
   const localCameraStream = useRoomStore((s) => s.localCameraStream);
   const remoteCameraStreams = useRoomStore((s) => s.remoteCameraStreams);
+  const canPlaybackAudio = useRoomStore((s) => s.canPlaybackAudio);
+  const isHostRecovering = useRoomStore((s) => s.isHostRecovering);
+  const recoveryGraceRemaining = useRoomStore((s) => s.recoveryGraceRemaining);
 
-  // Synchronized Remote Support Annotations
+  const [recoveryCountdown, setRecoveryCountdown] = useState(recoveryGraceRemaining);
+  useEffect(() => {
+    setRecoveryCountdown(recoveryGraceRemaining);
+    if (!isHostRecovering) return;
+    const t = setInterval(() => {
+      setRecoveryCountdown((c) => Math.max(0, c - 1));
+    }, 1000);
+    return () => clearInterval(t);
+  }, [isHostRecovering, recoveryGraceRemaining]);
+
   const [annotations, setAnnotations] = useState<any[]>([]);
   useEffect(() => {
     const handleAnnotation = (e: any) => {
@@ -46,36 +56,27 @@ export const RoomPage: React.FC<RoomPageProps> = ({ roomId, userName, password, 
         setAnnotations((prev) => [...prev.slice(-4), { ...e.detail, id: Date.now().toString() }]);
       }
     };
+    const handleClear = () => setAnnotations([]);
     window.addEventListener('musica:annotation', handleAnnotation);
-    return () => window.removeEventListener('musica:annotation', handleAnnotation);
-  }, []);
-
-  // Synchronized Classroom Quiz Poll Votes
-  const [pollVotes, setPollVotes] = useState({ A: 0, B: 0 });
-  useEffect(() => {
-    const handlePollVote = (e: any) => {
-      if (e.detail) {
-        const key = e.detail.optionIndex === 0 ? 'A' : 'B';
-        setPollVotes((prev) => ({ ...prev, [key]: prev[key] + 1 }));
-      }
+    window.addEventListener('musica:annotations_clear', handleClear);
+    return () => {
+      window.removeEventListener('musica:annotation', handleAnnotation);
+      window.removeEventListener('musica:annotations_clear', handleClear);
     };
-    window.addEventListener('musica:poll_vote', handlePollVote);
-    return () => window.removeEventListener('musica:poll_vote', handlePollVote);
   }, []);
 
   if (!roomId || !userName) {
     return (
-      <div className="h-screen w-screen bg-[#0B1020] flex flex-col items-center justify-center text-center p-6 space-y-4">
+      <div className="h-dvh-safe w-full bg-[#0B1020] flex flex-col items-center justify-center text-center p-6 space-y-4">
         <Loader2 className="w-10 h-10 text-violet-400 animate-spin" />
         <p className="text-sm font-semibold text-slate-300">Connecting to Musica Studio...</p>
       </div>
     );
   }
 
-  // Show loading spinner while waiting for server to confirm room join
   if (!room && !isWaitingForHost) {
     return (
-      <div className="h-screen w-screen bg-[#0B1020] flex flex-col items-center justify-center text-center p-6 space-y-4">
+      <div className="h-dvh-safe w-full bg-[#0B1020] flex flex-col items-center justify-center text-center p-6 space-y-4">
         <Loader2 className="w-10 h-10 text-violet-400 animate-spin" />
         <p className="text-sm font-semibold text-slate-300">Joining room {roomId}...</p>
         <p className="text-xs text-slate-500">Establishing LiveKit SFU connection</p>
@@ -85,9 +86,16 @@ export const RoomPage: React.FC<RoomPageProps> = ({ roomId, userName, password, 
 
   if (isWaitingForHost) {
     return (
-      <div className="h-screen w-screen bg-[#0B1020] flex flex-col relative select-none">
-        <header className="flex items-center justify-start p-6">
-          <button onClick={() => { studio.leaveRoom(); onLeave(); }} className="text-slate-300 p-2 -ml-2" aria-label="Leave waiting room">
+      <div className="h-dvh-safe w-full bg-[#0B1020] flex flex-col relative select-none pt-safe pb-safe">
+        <header className="flex items-center justify-start p-5">
+          <button
+            onClick={() => {
+              studio.leaveRoom();
+              onLeave();
+            }}
+            className="text-slate-300 p-2 -ml-2"
+            aria-label="Leave waiting room"
+          >
             <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
               <polyline points="15 18 9 12 15 6"></polyline>
             </svg>
@@ -95,51 +103,25 @@ export const RoomPage: React.FC<RoomPageProps> = ({ roomId, userName, password, 
         </header>
 
         <div className="flex-1 flex flex-col items-center justify-center px-6">
-          <div className="relative w-32 h-32 flex items-center justify-center mb-8">
-            <div className="absolute inset-0 rounded-full border-4 border-slate-800 border-t-violet-500 border-r-purple-500 animate-spin"></div>
-            <div className="absolute inset-2 rounded-full border-4 border-slate-800 border-b-cyan-400 animate-spin" style={{ animationDirection: 'reverse', animationDuration: '1.5s' }}></div>
-            <div className="w-12 h-12 text-violet-400 flex items-center justify-center">
-              <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M22 12h-4l-3 9L9 3l-3 9H2"></path>
-              </svg>
-            </div>
+          <div className="relative w-28 h-28 flex items-center justify-center mb-6">
+            <div className="absolute inset-0 rounded-full border-4 border-slate-800 border-t-violet-500 border-r-purple-500 animate-spin" />
+            <div
+              className="absolute inset-2 rounded-full border-4 border-slate-800 border-b-cyan-400 animate-spin"
+              style={{ animationDirection: 'reverse', animationDuration: '1.5s' }}
+            />
           </div>
-          
-          <h2 className="text-xl font-bold text-white mb-2">Connecting to Room</h2>
-          <p className="text-sm text-slate-400 text-center max-w-xs mb-12">
+
+          <h2 className="text-xl font-bold text-white mb-2">Waiting for Host</h2>
+          <p className="text-sm text-slate-400 text-center max-w-xs mb-8">
             Please wait while the host admits you to the session...
           </p>
 
-          <div className="w-full max-w-sm rounded-3xl bg-[#151C2E] border border-white/8 p-6 space-y-4">
+          <div className="w-full max-w-sm rounded-3xl bg-[#151C2E] border border-white/8 p-5 space-y-3">
             <div>
               <h3 className="text-base font-bold text-white">{waitingRoomInfo?.roomName || 'Studio Room'}</h3>
               <p className="text-xs text-slate-400 mt-1">Room ID: {roomId}</p>
             </div>
-            
-            <div className="space-y-3 pt-2">
-              <div className="flex items-center space-x-3">
-                <div className="w-6 h-6 rounded-full bg-violet-500/20 flex items-center justify-center">
-                  <svg className="w-3 h-3 text-violet-400" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" /></svg>
-                </div>
-                <span className="text-xs font-medium text-slate-300">Host: {waitingRoomInfo?.hostName || 'Host'}</span>
-              </div>
-              
-              <div className="flex items-center space-x-3">
-                <div className="w-6 h-6 rounded-full bg-slate-800 flex items-center justify-center">
-                  <svg className="w-3 h-3 text-slate-400" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z" /></svg>
-                </div>
-                <span className="text-xs font-medium text-slate-300">Waiting for admission</span>
-              </div>
-
-              {password && (
-                <div className="flex items-center space-x-3">
-                  <div className="w-6 h-6 rounded-full bg-slate-800 flex items-center justify-center">
-                    <svg className="w-3 h-3 text-slate-400" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" /></svg>
-                  </div>
-                  <span className="text-xs font-medium text-slate-300">Password protected</span>
-                </div>
-              )}
-            </div>
+            <div className="text-xs text-slate-300">Host: {waitingRoomInfo?.hostName || 'Host'}</div>
           </div>
         </div>
       </div>
@@ -164,6 +146,7 @@ export const RoomPage: React.FC<RoomPageProps> = ({ roomId, userName, password, 
             localStream={localCameraStream || localShareStream}
             remoteStream={peerCameraStream || remoteMediaStream}
             pendingRequests={pendingJoinRequests}
+            studio={studio}
             remoteParticipants={remoteList.map((p) => ({
               identity: p.id,
               name: p.name,
@@ -187,6 +170,9 @@ export const RoomPage: React.FC<RoomPageProps> = ({ roomId, userName, password, 
         );
       }
 
+      case 'podcast':
+        return <PodcastRoomStage studio={studio} onLeave={onLeave} />;
+
       case 'classroom': {
         const isHandRaised = participants.find((p) => p.name === userName)?.handRaised || false;
         const activePresentationStream = isHost ? localShareStream : remoteMediaStream;
@@ -198,7 +184,7 @@ export const RoomPage: React.FC<RoomPageProps> = ({ roomId, userName, password, 
             hasLocalAudio={!isMicMuted}
             isScreenSharing={isSharing}
             presentationStream={activePresentationStream}
-            pollVotes={pollVotes}
+            studio={studio}
             students={participants
               .filter((p) => p.name !== room.hostName)
               .map((p) => ({
@@ -222,8 +208,9 @@ export const RoomPage: React.FC<RoomPageProps> = ({ roomId, userName, password, 
         );
       }
 
-      case 'remote-support': {
-        const supportScreenStream = isHost ? localShareStream : remoteMediaStream;
+      case 'remote-support':
+      case 'remote_support': {
+        const supportScreenStream = localShareStream || remoteMediaStream;
         return (
           <RemoteSupportStage
             sessionCode={roomId}
@@ -234,6 +221,7 @@ export const RoomPage: React.FC<RoomPageProps> = ({ roomId, userName, password, 
             hasLocalAudio={!isMicMuted}
             screenStream={supportScreenStream}
             annotations={annotations}
+            studio={studio}
             onToggleMic={() => studio.toggleMicrophone?.()}
             onToggleScreenShare={() => {
               if (isSharing) studio.stopScreenShare();
@@ -247,6 +235,7 @@ export const RoomPage: React.FC<RoomPageProps> = ({ roomId, userName, password, 
               studio.sendSupportAnnotation(ann);
               setAnnotations((prev) => [...prev.slice(-4), { ...ann, id: Date.now().toString() }]);
             }}
+            onClearAnnotations={() => studio.clearSupportAnnotations()}
           />
         );
       }
@@ -254,7 +243,6 @@ export const RoomPage: React.FC<RoomPageProps> = ({ roomId, userName, password, 
       case 'couple':
         return <CoupleRoomInterface studio={studio} onLeave={onLeave} />;
 
-      case 'podcast':
       case 'studio':
       default:
         return <StudioStage studio={studio} onLeave={onLeave} />;
@@ -262,52 +250,78 @@ export const RoomPage: React.FC<RoomPageProps> = ({ roomId, userName, password, 
   };
 
   return (
-    <div className="h-screen w-screen bg-[#0B1020] overflow-hidden relative select-none">
+    <div className="h-dvh-safe w-full bg-[#0B1020] overflow-hidden flex flex-col relative select-none pt-safe">
+      {/* Stacked Non-Overlapping Top Banners */}
+      {!canPlaybackAudio && (
+        <div className="shrink-0 z-40 px-3 pt-2 pb-2 bg-[#0B1020]/95 border-b border-white/10">
+          <div className="mx-auto max-w-md">
+            <button
+              onClick={() => studio.unlockAudio?.()}
+              className="w-full py-2.5 px-4 rounded-2xl bg-gradient-to-r from-cyan-600 to-violet-600 text-white text-xs font-bold shadow-2xl flex items-center justify-center gap-2 animate-pulse"
+            >
+              <Volume2 className="w-4 h-4" />
+              <span>Tap to Enable Room Audio Playback</span>
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* HOST RECOVERY BANNER */}
+      {isHostRecovering && !isHost && (
+        <div className="shrink-0 z-40 px-3 pt-2 pb-2 bg-[#0B1020]/95 border-b border-amber-500/20">
+          <div className="mx-auto max-w-md">
+            <div className="p-3 rounded-2xl bg-amber-500/20 backdrop-blur-xl border border-amber-500/40 text-amber-200 text-xs font-semibold flex items-center justify-center gap-2 shadow-xl">
+              <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
+              <span>Host reconnecting... {recoveryCountdown}s remaining</span>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* GLOBAL HOST ADMISSION NOTIFICATION BANNER */}
       {isHost && pendingJoinRequests.length > 0 && (
-        <div className="absolute top-4 inset-x-0 mx-auto max-w-lg z-50 px-4">
-          <div className="bg-[#151C2E]/95 backdrop-blur-xl border border-violet-500/40 text-white p-4 rounded-2xl shadow-2xl shadow-violet-950/60 flex items-center justify-between gap-4 animate-in fade-in slide-in-from-top-4 duration-300">
-            <div className="flex items-center gap-3 min-w-0">
-              <div className="w-10 h-10 rounded-xl bg-violet-600/20 border border-violet-500/30 flex items-center justify-center shrink-0">
-                <span className="text-lg">👋</span>
-              </div>
-              <div className="min-w-0">
-                <div className="flex items-center gap-2">
-                  <span className="font-bold text-sm text-white truncate">
-                    {pendingJoinRequests[0].name}
-                  </span>
-                  <span className="text-[10px] font-semibold uppercase px-2 py-0.5 rounded-full bg-violet-500/20 text-violet-300 border border-violet-500/30">
-                    Wants to join
-                  </span>
+        <div className="shrink-0 z-40 px-3 pt-2 pb-2 bg-[#0B1020]/95 border-b border-violet-500/25">
+          <div className="mx-auto max-w-lg">
+            <div className="bg-[#151C2E]/95 backdrop-blur-xl border border-violet-500/40 text-white p-3 rounded-2xl shadow-2xl flex items-center justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-9 h-9 rounded-xl bg-violet-600/20 border border-violet-500/30 flex items-center justify-center shrink-0">
+                  <span>👋</span>
                 </div>
-                <p className="text-xs text-slate-400 truncate">
-                  {pendingJoinRequests.length > 1
-                    ? `+ ${pendingJoinRequests.length - 1} more waiting in lobby`
-                    : 'Awaiting your permission to enter this room'}
-                </p>
+                <div className="min-w-0">
+                  <div className="font-bold text-xs sm:text-sm text-white truncate">
+                    {pendingJoinRequests[0].name} wants to join
+                  </div>
+                  <p className="text-[11px] text-slate-400 truncate">
+                    {pendingJoinRequests.length > 1
+                      ? `+ ${pendingJoinRequests.length - 1} more waiting`
+                      : 'Waiting room request'}
+                  </p>
+                </div>
               </div>
-            </div>
 
-            <div className="flex items-center gap-2 shrink-0">
-              <button
-                onClick={() => studio.denyUser?.(pendingJoinRequests[0].socketId)}
-                className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-300 transition-colors"
-              >
-                Decline
-              </button>
-              <button
-                onClick={() => studio.admitUser?.(pendingJoinRequests[0].socketId)}
-                className="px-4 py-1.5 rounded-lg text-xs font-bold bg-gradient-to-r from-violet-600 to-indigo-600 hover:from-violet-500 hover:to-indigo-500 text-white shadow-md shadow-violet-500/25 transition-all flex items-center gap-1.5"
-              >
-                <span>Admit</span>
-              </button>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  onClick={() => studio.denyUser?.(pendingJoinRequests[0].socketId)}
+                  className="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 text-slate-300"
+                >
+                  Decline
+                </button>
+                <button
+                  onClick={() => studio.admitUser?.(pendingJoinRequests[0].socketId)}
+                  className="px-3.5 py-1.5 rounded-lg text-xs font-bold bg-violet-600 text-white"
+                >
+                  Admit
+                </button>
+              </div>
             </div>
           </div>
         </div>
       )}
 
       <ReactionsOverlay />
-      {renderRoomExperience()}
+      <div className="flex-1 min-h-0 w-full relative overflow-hidden">
+        {renderRoomExperience()}
+      </div>
     </div>
   );
 };

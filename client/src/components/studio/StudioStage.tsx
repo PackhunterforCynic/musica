@@ -3,8 +3,6 @@ import { useNavigate } from 'react-router-dom';
 import {
   Radio,
   Search,
-  Moon,
-  Sun,
   Bell,
   Users,
   CheckCircle,
@@ -12,7 +10,6 @@ import {
   Share2,
   PhoneOff,
   Maximize2,
-  Minimize2,
   Mic,
   MicOff,
   Video,
@@ -21,33 +18,41 @@ import {
   Smile,
   MoreHorizontal,
   LayoutGrid,
-  Send,
-  FileText,
-  Folder,
   Crown,
   Sparkles,
   Home,
-  Calendar,
-  Briefcase,
-  Settings,
   Headphones,
   GraduationCap,
   Headset,
   Lock,
+  Unlock,
   Plus,
-  ChevronDown,
-  ExternalLink,
-  Paperclip,
-  ArrowRight,
-  Hand,
-  MessageSquare,
   Copy,
+  Music,
+  Tv,
+  MessageSquare,
+  Sliders,
+  Volume2,
+  VolumeX,
+  RefreshCw,
+  Hand,
+  X,
+  Play,
+  Pause,
+  Square,
+  PictureInPicture2,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { useRoomStore, useIsHost } from '../../store/roomStore';
+import { useIsMobileUI } from '../../store/uiStore';
 import { notificationService } from '../../services/NotificationService';
 import { formatDuration } from '../../utils/formatters';
 import { copyToClipboard } from '../../utils/clipboard';
+import { extractYouTubeVideoId } from '../../utils/youtube';
+import { SyncedYouTubePlayer } from './SyncedYouTubePlayer';
+import { DeviceAudioPanel, MediaStudioTab } from './DeviceAudioPanel';
+import { StudioActivityPanel, ActivityTab } from './StudioActivityPanel';
+import { AudioVisualizer } from './AudioVisualizer';
 
 interface StudioStageProps {
   studio: any;
@@ -64,9 +69,10 @@ const RemoteParticipantTile: React.FC<{
   participant: any;
   cameraStream?: MediaStream | null;
   isSpeaking?: boolean;
+  compact?: boolean;
   onMaximize?: () => void;
   className?: string;
-}> = ({ participant, cameraStream, isSpeaking, onMaximize, className = '' }) => {
+}> = ({ participant, cameraStream, isSpeaking, compact = false, onMaximize, className = '' }) => {
   const videoRef = useRef<HTMLVideoElement | null>(null);
 
   useEffect(() => {
@@ -80,57 +86,55 @@ const RemoteParticipantTile: React.FC<{
     }
   }, [cameraStream]);
 
-  const isHostOrOwner = participant.role === 'host' || participant.role === 'owner' || participant.role === 'co-host';
+  const isHostOrOwner =
+    participant.role === 'host' || participant.role === 'owner' || participant.role === 'co-host';
 
   return (
-    <div className={`rounded-3xl bg-[#0D1322] border border-white/8 relative overflow-hidden flex flex-col justify-between group shadow-xl transition-all ${
-      isSpeaking ? 'ring-2 ring-emerald-500/50' : ''
-    } ${className}`}>
-      {/* Top Right Maximize Button */}
-      <div className="absolute top-3 right-3 z-20 opacity-0 group-hover:opacity-100 transition-opacity">
-        <button
-          onClick={onMaximize}
-          className="p-1.5 rounded-xl bg-black/40 hover:bg-black/70 backdrop-blur-md text-slate-300 hover:text-white transition-colors"
-          title="Maximize view"
-        >
-          <Maximize2 className="w-3.5 h-3.5" />
-        </button>
-      </div>
+    <div
+      className={`rounded-2xl lg:rounded-3xl bg-[#0D1322] border border-white/8 relative overflow-hidden flex flex-col justify-between group shadow-xl transition-all ${
+        isSpeaking ? 'ring-2 ring-emerald-500/60' : ''
+      } ${className}`}
+    >
+      {onMaximize && (
+        <div className="absolute top-2.5 right-2.5 z-20 opacity-0 group-hover:opacity-100 transition-opacity">
+          <button
+            onClick={onMaximize}
+            className="p-1.5 rounded-xl bg-black/40 hover:bg-black/70 backdrop-blur-md text-slate-300 hover:text-white"
+            title="Fullscreen"
+          >
+            <Maximize2 className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
 
       <div className="flex-1 flex items-center justify-center relative overflow-hidden bg-gradient-to-b from-[#13192B] to-[#0A0E1A]">
         {cameraStream ? (
           <video ref={videoRef} autoPlay playsInline className="w-full h-full object-cover" />
         ) : (
-          <div className="flex flex-col items-center space-y-3">
-            <div className={`w-20 h-20 rounded-full bg-gradient-to-tr from-indigo-600 to-purple-600 flex items-center justify-center text-2xl font-black text-white shadow-xl transition-all ${
-              isSpeaking ? 'ring-4 ring-emerald-400 scale-105' : ''
-            }`}>
+          <div className="flex flex-col items-center space-y-2 py-4">
+            <div
+              className={`${
+                compact ? 'w-14 h-14 text-lg' : 'w-20 h-20 text-2xl'
+              } rounded-full bg-gradient-to-tr from-indigo-600 to-purple-600 flex items-center justify-center font-black text-white shadow-xl transition-all ${
+                isSpeaking ? 'ring-4 ring-emerald-400 scale-105' : ''
+              }`}
+            >
               {participant.name.slice(0, 2).toUpperCase()}
             </div>
           </div>
         )}
       </div>
 
-      {/* Bottom Bar: Name tag, role/crown, mic status & audio meter */}
-      <div className="p-3 bg-gradient-to-t from-black/80 via-black/40 to-transparent absolute bottom-0 inset-x-0 z-10 flex items-center justify-between">
-        <div className="inline-flex items-center space-x-1.5 px-3 py-1 rounded-full bg-[#13192B]/90 backdrop-blur-md border border-white/10 text-sm font-bold text-white shadow-sm">
-          {isHostOrOwner && <Crown className="w-3 h-3 text-violet-400 fill-violet-400/20" />}
-          {participant.hasMic ? <Mic className="w-3.5 h-3.5 text-emerald-400" /> : <MicOff className="w-3.5 h-3.5 text-rose-400" />}
-          <span>{participant.name}</span>
-          {isSpeaking && (
-            <span className="flex items-end space-x-0.5 ml-1 h-3">
-              <span className="w-0.5 bg-emerald-400 h-2 rounded-full animate-pulse" />
-              <span className="w-0.5 bg-emerald-400 h-3 rounded-full animate-pulse" style={{ animationDelay: '100ms' }} />
-              <span className="w-0.5 bg-emerald-400 h-1.5 rounded-full animate-pulse" style={{ animationDelay: '200ms' }} />
-            </span>
+      <div className="p-2.5 bg-gradient-to-t from-black/80 via-black/40 to-transparent absolute bottom-0 inset-x-0 z-10 flex items-center justify-between">
+        <div className="inline-flex items-center space-x-1.5 px-2.5 py-1 rounded-full bg-[#13192B]/90 backdrop-blur-md border border-white/10 text-xs font-bold text-white shadow-sm max-w-full">
+          {isHostOrOwner && <Crown className="w-3 h-3 text-amber-400 shrink-0" />}
+          {participant.hasMic ? (
+            <Mic className="w-3 h-3 text-emerald-400 shrink-0" />
+          ) : (
+            <MicOff className="w-3 h-3 text-rose-400 shrink-0" />
           )}
+          <span className="truncate">{participant.name}</span>
         </div>
-
-        {isSpeaking && (
-          <div className="w-5 h-5 rounded-lg bg-emerald-500/20 border border-emerald-500/40 flex items-center justify-center">
-            <Radio className="w-3 h-3 text-emerald-400 animate-pulse" />
-          </div>
-        )}
       </div>
     </div>
   );
@@ -138,12 +142,15 @@ const RemoteParticipantTile: React.FC<{
 
 export const StudioStage: React.FC<StudioStageProps> = ({ studio, onLeave }) => {
   const navigate = useNavigate();
+  const isMobileUI = useIsMobileUI();
+
   const room = useRoomStore((s) => s.room);
   const localParticipant = useRoomStore((s) => s.localParticipant);
   const participants = useRoomStore((s) => s.participants);
   const isHost = useIsHost();
   const screenShareState = useRoomStore((s) => s.screenShareState);
   const isSharing = screenShareState === 'Sharing';
+  const sharerName = useRoomStore((s) => s.sharerName);
   const isMicMuted = useRoomStore((s) => s.isMicMuted);
   const isCameraEnabled = useRoomStore((s) => s.isCameraEnabled);
   const localCameraStream = useRoomStore((s) => s.localCameraStream);
@@ -151,34 +158,55 @@ export const StudioStage: React.FC<StudioStageProps> = ({ studio, onLeave }) => 
   const activeSpeakerIds = useRoomStore((s) => s.activeSpeakerIds);
   const localShareStream = useRoomStore((s) => s.localShareStream);
   const remoteMediaStream = useRoomStore((s) => s.remoteMediaStream);
-  const isAnyScreenSharing = isSharing || !!localShareStream || !!remoteMediaStream;
+  const localAudioStream = useRoomStore((s) => s.localAudioStream);
+  const remoteAudioStream = useRoomStore((s) => s.remoteAudioStream);
+  const audioStreamState = useRoomStore((s) => s.audioStreamState);
+  const youtubeVideoId = useRoomStore((s) => s.youtubeVideoId);
   const pendingJoinRequests = useRoomStore((s) => s.pendingJoinRequests);
-  const chatMessages = useRoomStore((s) => s.chatMessages);
+  const unreadChatCount = useRoomStore((s) => s.unreadChatCount);
+  const connectionQuality = useRoomStore((s) => s.connectionQuality);
+  const liveKitConnected = useRoomStore((s) => s.liveKitConnected);
+  const masterVolume = useRoomStore((s) => s.masterVolume);
+  const isRemoteAudioMuted = useRoomStore((s) => s.isRemoteAudioMuted);
+  const streamTelemetry = useRoomStore((s) => s.streamTelemetry);
 
-  // Layout & UI State
-  const [activeTab, setActiveTab] = useState<'chat' | 'participants' | 'files' | 'notes'>('chat');
+  const isAnyScreenSharing =
+    isSharing ||
+    Boolean(localShareStream && localShareStream.getVideoTracks().length > 0) ||
+    Boolean(remoteMediaStream && remoteMediaStream.getVideoTracks().length > 0);
+  const isAudioStreamActive = Boolean(
+    audioStreamState?.isActive || localAudioStream || remoteAudioStream
+  );
+
+  const [activeTab, setActiveTab] = useState<ActivityTab>('chat');
+  const [mobileSheetOpen, setMobileSheetOpen] = useState(false);
+  const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
+  const [mediaPanelOpen, setMediaPanelOpen] = useState(false);
+  const [mediaPanelTab, setMediaPanelTab] = useState<MediaStudioTab>('audio-file');
+  const [showYoutubeModal, setShowYoutubeModal] = useState(false);
+  const [ytInput, setYtInput] = useState('');
+
   const [layoutMode, setLayoutMode] = useState<'bento' | 'focus' | 'grid'>('bento');
   const [showEmojiPicker, setShowEmojiPicker] = useState(false);
   const [showMoreMenu, setShowMoreMenu] = useState(false);
   const [showNotifications, setShowNotifications] = useState(false);
-  const [isDarkMode, setIsDarkMode] = useState(true);
-  const [handRaised, setHandRaised] = useState(false);
-  const [chatInput, setChatInput] = useState('');
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const [floatingEmojis, setFloatingEmojis] = useState<FloatingEmoji[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
 
-  // User-authored Shared Notes & Files (No Dummy Data)
-  const [sharedNotes, setSharedNotes] = useState('');
-  const [sharedFiles, setSharedFiles] = useState<{ name: string; size: string; time: string }[]>([]);
-
-  // Video Element Refs
   const localVideoRef = useRef<HTMLVideoElement | null>(null);
   const screenVideoRef = useRef<HTMLVideoElement | null>(null);
-  const chatScrollRef = useRef<HTMLDivElement | null>(null);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
 
-  // Global Keyboard Shortcut: ⌘K / Ctrl+K
+  const localName = localParticipant?.name || 'You';
+  const localId = localParticipant?.id;
+  const remoteParticipants = participants.filter((p) =>
+    localId ? p.id !== localId : p.name !== localName
+  );
+  const canBroadcastAudio = isHost || Boolean(localParticipant?.permissions?.canBroadcastAudio);
+  const canShareScreen = isHost || Boolean(localParticipant?.permissions?.canShare);
+  const isHandRaised = localParticipant?.handRaised || false;
+
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
@@ -190,19 +218,16 @@ export const StudioStage: React.FC<StudioStageProps> = ({ studio, onLeave }) => 
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, []);
 
-  // Live Timer: Real room elapsed seconds from room creation
   useEffect(() => {
     const startMs = room?.createdAt ? new Date(room.createdAt).getTime() : Date.now();
     const update = () => {
-      const diff = Math.max(0, Math.floor((Date.now() - startMs) / 1000));
-      setElapsedSeconds(diff);
+      setElapsedSeconds(Math.max(0, Math.floor((Date.now() - startMs) / 1000)));
     };
     update();
     const timer = setInterval(update, 1000);
     return () => clearInterval(timer);
   }, [room?.createdAt]);
 
-  // Attach local camera stream
   useEffect(() => {
     if (localVideoRef.current) {
       if (localCameraStream && isCameraEnabled) {
@@ -214,96 +239,384 @@ export const StudioStage: React.FC<StudioStageProps> = ({ studio, onLeave }) => 
     }
   }, [localCameraStream, isCameraEnabled]);
 
-  // Attach screen share stream (host broadcast or incoming remote stream)
   useEffect(() => {
-    const activeStream = isHost ? (localShareStream || remoteMediaStream) : remoteMediaStream;
+    const activeStream = localShareStream || remoteMediaStream;
     if (screenVideoRef.current) {
-      if (activeStream) {
+      if (activeStream && activeStream.getVideoTracks().length > 0) {
         screenVideoRef.current.srcObject = activeStream;
         screenVideoRef.current.play().catch(() => {});
       } else {
         screenVideoRef.current.srcObject = null;
       }
     }
-  }, [localShareStream, remoteMediaStream, isSharing, isHost]);
-
-  // Scroll chat to bottom on new message
-  useEffect(() => {
-    if (chatScrollRef.current) {
-      chatScrollRef.current.scrollTop = chatScrollRef.current.scrollHeight;
-    }
-  }, [chatMessages, activeTab]);
-
-  const handleSendMessage = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!chatInput.trim()) return;
-    studio.sendChatMessage(chatInput.trim());
-    setChatInput('');
-  };
+  }, [localShareStream, remoteMediaStream, isSharing]);
 
   const handleCopyShareLink = () => {
     const url = `${window.location.origin}/join?room=${room?.roomId || ''}`;
-    copyToClipboard(url);
-    notificationService.showToast('Room link copied to clipboard!', 'success');
+    copyToClipboard(url, 'Room invite link copied!');
   };
 
   const toggleFullscreen = () => {
+    const target = screenVideoRef.current || document.documentElement;
     if (!document.fullscreenElement) {
-      document.documentElement.requestFullscreen().catch(() => {});
+      target.requestFullscreen?.().catch(() => {});
     } else {
-      document.exitFullscreen().catch(() => {});
+      document.exitFullscreen?.().catch(() => {});
+    }
+  };
+
+  const togglePiP = async () => {
+    if (!screenVideoRef.current) return;
+    try {
+      if (document.pictureInPictureElement) {
+        await document.exitPictureInPicture();
+      } else if (document.pictureInPictureEnabled) {
+        await screenVideoRef.current.requestPictureInPicture();
+      }
+    } catch {
+      notificationService.showToast('Picture-in-Picture unavailable in this browser', 'warning');
     }
   };
 
   const triggerReaction = (emoji: string) => {
-    studio.sendReaction(emoji);
+    studio.sendReaction?.(emoji);
     const newEmoji: FloatingEmoji = {
       id: `${Date.now()}-${Math.random()}`,
       emoji,
-      x: 40 + Math.random() * 20,
+      x: 30 + Math.random() * 40,
     };
     setFloatingEmojis((prev) => [...prev, newEmoji]);
     setTimeout(() => {
       setFloatingEmojis((prev) => prev.filter((item) => item.id !== newEmoji.id));
-    }, 2500);
+    }, 2300);
     setShowEmojiPicker(false);
   };
 
-  const toggleRaiseHand = () => {
-    setHandRaised((prev) => !prev);
-    if (!handRaised) {
-      notificationService.showToast('Hand raised! The host has been notified.', 'info');
-      studio.sendChatMessage('✋ [Hand Raised] requested to speak.');
-    } else {
-      notificationService.showToast('Hand lowered.', 'info');
-    }
+  const openMediaStudio = (tab: MediaStudioTab) => {
+    setMediaPanelTab(tab);
+    setMediaPanelOpen(true);
+    setMobileMoreOpen(false);
   };
 
-  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const sizeStr = file.size > 1024 * 1024 
-      ? `${(file.size / (1024 * 1024)).toFixed(1)} MB` 
-      : `${Math.round(file.size / 1024)} KB`;
-    const newFile = {
-      name: file.name,
-      size: sizeStr,
-      time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-    };
-    setSharedFiles((prev) => [newFile, ...prev]);
-    studio.sendChatMessage(`📎 Shared file: ${file.name} (${sizeStr})`);
-    notificationService.showToast(`File "${file.name}" uploaded to room`, 'success');
+  const openMobileSheetTab = (tab: ActivityTab) => {
+    setActiveTab(tab);
+    setMobileSheetOpen(true);
+    setMobileMoreOpen(false);
+  };
+
+  const handleStartYoutube = (e: React.FormEvent) => {
+    e.preventDefault();
+    const id = extractYouTubeVideoId(ytInput);
+    if (!id) {
+      notificationService.showToast('Paste a valid YouTube link or 11-char video ID', 'warning');
+      return;
+    }
+    studio.startYoutubeShare?.(id);
+    setYtInput('');
+    setShowYoutubeModal(false);
+  };
+
+  const cycleLayout = () => {
+    const order: Array<'bento' | 'focus' | 'grid'> = ['bento', 'focus', 'grid'];
+    const next = order[(order.indexOf(layoutMode) + 1) % order.length];
+    setLayoutMode(next);
+    notificationService.showToast(`Stage layout: ${next.toUpperCase()}`, 'info');
   };
 
   const reactionsList = ['❤️', '🔥', '👏', '🥳', '👍', '🎉', '💜'];
 
-  const localName = localParticipant?.name || 'You';
-  const localId = localParticipant?.id;
-  const remoteParticipants = participants.filter((p) => (localId ? p.id !== localId : p.name !== localName));
+  const renderDeviceAudioBanner = () => {
+    if (!isAudioStreamActive) return null;
+    const isPublisher =
+      audioStreamState?.publisherId === localParticipant?.id || Boolean(localAudioStream);
+    const streamTitle =
+      audioStreamState?.title ||
+      (remoteAudioStream ? 'Live Room Audio Stream' : 'Live Device Audio');
+    const streamSub = audioStreamState
+      ? `${audioStreamState.publisherName} • ${
+          audioStreamState.sourceType === 'system'
+            ? 'System Audio'
+            : audioStreamState.sourceType === 'mixed'
+            ? 'Device Audio + Mic'
+            : 'Device File'
+        } (${audioStreamState.qualityMode === 'music' ? 'Hi-Fi Stereo' : 'Voice'})`
+      : 'Real-time Opus stream';
+
+    return (
+      <div className="p-3 sm:p-4 rounded-2xl bg-gradient-to-r from-[#141A2E] via-[#191B36] to-[#111E33] border border-violet-500/30 shadow-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3 shrink-0">
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-violet-600 to-cyan-500 flex items-center justify-center text-white shrink-0 shadow-md">
+            <Music className="w-5 h-5" />
+          </div>
+          <div className="min-w-0">
+            <div className="text-xs font-extrabold text-white truncate flex items-center gap-1.5">
+              <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse shrink-0" />
+              <span className="truncate">{streamTitle}</span>
+            </div>
+            <div className="text-[11px] text-slate-400 truncate">{streamSub}</div>
+          </div>
+        </div>
+
+        <div className="flex-1 max-w-xs hidden md:block px-2">
+          <AudioVisualizer
+            stream={remoteAudioStream}
+            useLocalStreamer={Boolean(localAudioStream)}
+            isActive={audioStreamState ? audioStreamState.isPlaying : true}
+            height={32}
+            barCount={24}
+          />
+        </div>
+
+        <div className="flex items-center gap-2 shrink-0">
+          {isPublisher ? (
+            <>
+              {audioStreamState?.sourceType !== 'system' && (
+                <button
+                  onClick={() => studio.toggleDeviceAudioPlayPause?.()}
+                  className="px-3 py-1.5 rounded-xl bg-violet-600 hover:bg-violet-500 text-white text-xs font-bold flex items-center gap-1"
+                >
+                  {audioStreamState?.isPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
+                  <span>{audioStreamState?.isPlaying ? 'Pause' : 'Play'}</span>
+                </button>
+              )}
+              <button
+                onClick={() => openMediaStudio('audio-file')}
+                className="px-2.5 py-1.5 rounded-xl bg-white/8 hover:bg-white/15 text-slate-200 text-xs font-semibold"
+              >
+                Deck
+              </button>
+              <button
+                onClick={() => studio.stopDeviceAudioStream?.()}
+                className="p-1.5 rounded-xl bg-rose-600/20 hover:bg-rose-600 text-rose-300 hover:text-white"
+                title="Stop audio stream"
+              >
+                <Square className="w-3.5 h-3.5 fill-current" />
+              </button>
+            </>
+          ) : (
+            <div className="flex items-center gap-2">
+              <button
+                onClick={() => studio.setRemoteAudioMuted?.(!isRemoteAudioMuted)}
+                className="p-1.5 rounded-xl bg-white/8 text-slate-200"
+              >
+                {isRemoteAudioMuted ? (
+                  <VolumeX className="w-4 h-4 text-rose-400" />
+                ) : (
+                  <Volume2 className="w-4 h-4 text-emerald-400" />
+                )}
+              </button>
+              <input
+                type="range"
+                min={0}
+                max={1}
+                step={0.05}
+                value={isRemoteAudioMuted ? 0 : masterVolume}
+                onChange={(e) => studio.setMasterVolume?.(Number(e.target.value))}
+                className="w-20 h-1.5 bg-slate-800 rounded-lg accent-cyan-400 cursor-pointer"
+              />
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  };
+
+  const renderPrimaryMediaStage = () => {
+    if (youtubeVideoId) {
+      return (
+        <div className="h-full min-h-[220px] flex flex-col">
+          <SyncedYouTubePlayer
+            videoId={youtubeVideoId}
+            isHost={isHost}
+            onSyncState={studio.syncYoutubeState}
+            onStop={() => studio.stopYoutubeShare?.()}
+          />
+        </div>
+      );
+    }
+
+    if (isAnyScreenSharing) {
+      return (
+        <div className="h-full min-h-[220px] rounded-2xl lg:rounded-3xl bg-[#0D1322] border-2 border-violet-500/40 relative overflow-hidden flex flex-col justify-between shadow-2xl">
+          <div className="absolute top-2.5 inset-x-2.5 z-10 flex items-center justify-between gap-2">
+            <div className="inline-flex items-center space-x-1.5 px-2.5 py-1 rounded-full bg-violet-600/75 backdrop-blur-md border border-violet-400/40 text-xs font-bold text-white shadow-sm">
+              <Monitor className="w-3.5 h-3.5" />
+              <span className="truncate">
+                {sharerName ? `${sharerName}'s Screen` : 'Sharing Screen'}
+              </span>
+            </div>
+
+            <div className="flex items-center gap-1.5">
+              {!isHost && (
+                <button
+                  onClick={() => {
+                    if (screenVideoRef.current && remoteMediaStream) {
+                      screenVideoRef.current.srcObject = null;
+                      setTimeout(() => {
+                        if (screenVideoRef.current) {
+                          screenVideoRef.current.srcObject = remoteMediaStream;
+                          screenVideoRef.current.play().catch(() => {});
+                        }
+                      }, 80);
+                    }
+                  }}
+                  className="p-1.5 rounded-xl bg-black/50 hover:bg-black/80 text-slate-200"
+                  title="Refresh Stream"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" />
+                </button>
+              )}
+              <button
+                onClick={togglePiP}
+                className="p-1.5 rounded-xl bg-black/50 hover:bg-black/80 text-slate-200"
+                title="Picture-in-Picture"
+              >
+                <PictureInPicture2 className="w-3.5 h-3.5" />
+              </button>
+              <button
+                onClick={toggleFullscreen}
+                className="p-1.5 rounded-xl bg-black/50 hover:bg-black/80 text-slate-200"
+                title="Fullscreen"
+              >
+                <Maximize2 className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
+
+          <div className="flex-1 flex items-center justify-center bg-black min-h-0">
+            <video
+              ref={screenVideoRef}
+              autoPlay
+              playsInline
+              muted={isHost && !remoteMediaStream}
+              className="w-full h-full object-contain"
+            />
+          </div>
+        </div>
+      );
+    }
+
+    return null;
+  };
+
+  const renderParticipantGrid = (compact = false) => {
+    const localCard = (
+      <div
+        className={`rounded-2xl lg:rounded-3xl bg-[#0D1322] border border-white/8 relative overflow-hidden flex flex-col justify-between group shadow-xl transition-all ${
+          activeSpeakerIds.includes(localParticipant?.id || '') ? 'ring-2 ring-emerald-500/60' : ''
+        } ${compact ? 'min-h-[150px]' : 'min-h-[180px]'}`}
+      >
+        <div className="flex-1 flex items-center justify-center relative overflow-hidden bg-gradient-to-b from-[#13192B] to-[#0A0E1A]">
+          {isCameraEnabled ? (
+            <video ref={localVideoRef} autoPlay playsInline muted className="w-full h-full object-cover" />
+          ) : (
+            <div className="flex flex-col items-center space-y-2 py-4">
+              <div
+                className={`${
+                  compact ? 'w-14 h-14 text-lg' : 'w-20 h-20 text-2xl'
+                } rounded-full bg-gradient-to-tr from-violet-600 via-purple-600 to-indigo-500 flex items-center justify-center font-black text-white shadow-xl ${
+                  !isMicMuted ? 'ring-4 ring-emerald-400 scale-105' : ''
+                }`}
+              >
+                {localName.slice(0, 2).toUpperCase()}
+              </div>
+            </div>
+          )}
+        </div>
+
+        <div className="p-2.5 bg-gradient-to-t from-black/80 via-black/40 to-transparent absolute bottom-0 inset-x-0 z-10 flex items-center justify-between">
+          <div className="inline-flex items-center space-x-1.5 px-2.5 py-1 rounded-full bg-[#13192B]/90 backdrop-blur-md border border-white/10 text-xs font-bold text-white shadow-sm">
+            {isMicMuted ? (
+              <MicOff className="w-3 h-3 text-rose-400" />
+            ) : (
+              <Mic className="w-3 h-3 text-emerald-400" />
+            )}
+            <span>{localName} (You)</span>
+            {isHost && <Crown className="w-3 h-3 text-amber-400" />}
+          </div>
+
+          {isCameraEnabled && (
+            <button
+              onClick={() => studio.flipCamera?.()}
+              className="p-1.5 rounded-full bg-black/60 text-slate-200 hover:text-white"
+              title="Flip Camera"
+            >
+              <RefreshCw className="w-3 h-3" />
+            </button>
+          )}
+        </div>
+      </div>
+    );
+
+    if (remoteParticipants.length === 0) {
+      return (
+        <div className={`h-full grid gap-3 ${compact ? 'grid-cols-1' : 'grid-cols-1 md:grid-cols-2'}`}>
+          {localCard}
+          <div className="rounded-2xl lg:rounded-3xl bg-[#0D1322] border border-white/8 p-5 sm:p-8 flex flex-col items-center justify-center text-center space-y-3 shadow-xl">
+            <div className="w-12 h-12 rounded-2xl bg-violet-600/20 border border-violet-500/30 flex items-center justify-center text-violet-400">
+              <Users className="w-6 h-6 animate-pulse" />
+            </div>
+            <div>
+              <h3 className="text-base sm:text-lg font-black text-white">Ready to Stream</h3>
+              <p className="text-xs text-slate-400 max-w-xs mt-1">
+                Share room code or start streaming device audio, screen share, or YouTube Watch Party.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center justify-center gap-2">
+              <button
+                onClick={handleCopyShareLink}
+                className="px-3 py-2 rounded-xl bg-violet-600 hover:bg-violet-500 text-white text-xs font-bold flex items-center gap-1.5"
+              >
+                <Copy className="w-3.5 h-3.5" />
+                <span>Copy Code: {room?.roomId}</span>
+              </button>
+              {canBroadcastAudio && (
+                <button
+                  onClick={() => openMediaStudio('audio-file')}
+                  className="px-3 py-2 rounded-xl bg-cyan-600/20 hover:bg-cyan-600/30 border border-cyan-500/30 text-cyan-300 text-xs font-bold flex items-center gap-1.5"
+                >
+                  <Music className="w-3.5 h-3.5" />
+                  <span>Stream Audio</span>
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    return (
+      <div
+        className={`h-full overflow-y-auto grid gap-3 content-start ${
+          compact
+            ? 'grid-cols-2'
+            : layoutMode === 'focus'
+            ? 'grid-cols-1 md:grid-cols-3'
+            : remoteParticipants.length === 1
+            ? 'grid-cols-1 md:grid-cols-2'
+            : 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3'
+        }`}
+      >
+        {localCard}
+        {remoteParticipants.map((p) => (
+          <RemoteParticipantTile
+            key={p.id}
+            participant={p}
+            cameraStream={remoteCameraStreams[p.id]}
+            isSpeaking={activeSpeakerIds.includes(p.id)}
+            compact={compact}
+            onMaximize={toggleFullscreen}
+          />
+        ))}
+      </div>
+    );
+  };
+
+  const hasHeroStage = Boolean(youtubeVideoId || isAnyScreenSharing);
 
   return (
-    <div className="h-screen w-screen bg-[#080C16] text-slate-100 flex flex-col overflow-hidden font-sans select-none relative">
-      {/* FLOATING EMOJI REACTIONS ANIMATION OVERLAY */}
+    <div className="h-full w-full bg-[#080C16] text-slate-100 flex flex-col overflow-hidden font-sans select-none relative">
+      {/* Floating Emoji Overlay */}
       <div className="pointer-events-none fixed inset-0 z-50 overflow-hidden">
         <AnimatePresence>
           {floatingEmojis.map((f) => (
@@ -313,7 +626,6 @@ export const StudioStage: React.FC<StudioStageProps> = ({ studio, onLeave }) => 
               animate={{
                 opacity: [1, 1, 0],
                 y: '15vh',
-                x: `${f.x + (Math.random() * 8 - 4)}vw`,
                 scale: [0.8, 1.5, 1.2],
               }}
               transition={{ duration: 2.2, ease: 'easeOut' }}
@@ -325,282 +637,49 @@ export const StudioStage: React.FC<StudioStageProps> = ({ studio, onLeave }) => 
         </AnimatePresence>
       </div>
 
-      {/* ============================================================== */}
-      {/* 1. TOP GLOBAL APP HEADER BAR                                   */}
-      {/* ============================================================== */}
-      <header className="h-16 px-6 bg-[#0B101E] border-b border-white/8 flex items-center justify-between gap-4 shrink-0 z-20">
-        {/* Left: Brand Logo & Title */}
-        <div className="flex items-center space-x-6 min-w-0">
-          <div
-            className="flex items-center space-x-3 cursor-pointer group"
-            onClick={() => navigate('/dashboard')}
-          >
-            <div className="flex items-center space-x-1 px-1.5 py-1">
-              <span className="w-1 h-3.5 bg-violet-400 rounded-full animate-pulse" />
-              <span className="w-1 h-5 bg-purple-500 rounded-full animate-pulse" style={{ animationDelay: '120ms' }} />
-              <span className="w-1 h-7 bg-indigo-500 rounded-full animate-pulse" style={{ animationDelay: '240ms' }} />
-              <span className="w-1 h-5 bg-cyan-400 rounded-full animate-pulse" style={{ animationDelay: '360ms' }} />
-              <span className="w-1 h-3.5 bg-emerald-400 rounded-full animate-pulse" style={{ animationDelay: '480ms' }} />
-            </div>
-            <span className="text-xl font-black tracking-tight text-white group-hover:text-violet-300 transition-colors">
-              Musica
-            </span>
-          </div>
-
-          {/* Search Bar with ⌘K Badge */}
-          <div className="relative w-64 md:w-80 hidden sm:block">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-            <input
-              ref={searchInputRef}
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search rooms, people..."
-              className="w-full pl-9 pr-10 py-2 rounded-xl bg-[#13192B] border border-white/6 text-sm text-white placeholder-slate-400 focus:outline-none focus:border-violet-500/50 transition-colors"
-            />
-            <span className="absolute right-2.5 top-1/2 -translate-y-1/2 text-sm font-mono text-slate-400 bg-white/6 px-1.5 py-0.5 rounded border border-white/8">
-              ⌘ K
-            </span>
-          </div>
-        </div>
-
-        {/* Right Utilities: Theme Toggle, Notifications, User Avatar */}
-        <div className="flex items-center space-x-3.5 shrink-0">
-          <button
-            onClick={() => {
-              setIsDarkMode(!isDarkMode);
-              notificationService.showToast(`Theme set to ${isDarkMode ? 'Light (auto)' : 'Dark'} mode`, 'info');
-            }}
-            className="w-9 h-9 rounded-xl bg-[#13192B] hover:bg-slate-800 border border-white/8 flex items-center justify-center text-slate-300 hover:text-white transition-colors"
-            title="Toggle theme"
-          >
-            {isDarkMode ? <Moon className="w-4 h-4" /> : <Sun className="w-4 h-4 text-amber-400" />}
-          </button>
-
-          <div className="relative">
-            <button
-              onClick={() => setShowNotifications(!showNotifications)}
-              className="w-9 h-9 rounded-xl bg-[#13192B] hover:bg-slate-800 border border-white/8 flex items-center justify-center text-slate-300 hover:text-white transition-colors relative"
-              title="Notifications"
-            >
-              <Bell className="w-4 h-4" />
-              {pendingJoinRequests.length > 0 && (
-                <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-rose-500 text-sm font-bold text-white flex items-center justify-center shadow-md shadow-rose-500/50">
-                  {pendingJoinRequests.length}
-                </span>
-              )}
-            </button>
-
-            {showNotifications && (
-              <div className="absolute right-0 top-12 w-72 rounded-2xl bg-[#13192B] border border-white/10 shadow-2xl p-3 z-50 space-y-2">
-                <div className="flex items-center justify-between pb-2 border-b border-white/6">
-                  <span className="text-sm font-bold text-white">Notifications</span>
-                  <span className="text-[10px] text-violet-400 font-semibold cursor-pointer">Live</span>
-                </div>
-                <div className="space-y-1.5 text-sm">
-                  {pendingJoinRequests.length > 0 ? (
-                    pendingJoinRequests.map((req) => (
-                      <div key={req.socketId} className="p-2 rounded-xl bg-amber-500/10 border border-amber-500/20 text-sm">
-                        <p className="font-semibold text-white">{req.name} requested to join</p>
-                        <div className="flex space-x-2 mt-1">
-                          <button
-                            onClick={() => studio.admitUser?.(req.socketId)}
-                            className="px-2 py-0.5 bg-violet-600 rounded text-[10px] text-white"
-                          >
-                            Admit
-                          </button>
-                          <button
-                            onClick={() => studio.denyUser?.(req.socketId)}
-                            className="px-2 py-0.5 bg-slate-800 rounded text-[10px] text-slate-300"
-                          >
-                            Decline
-                          </button>
-                        </div>
-                      </div>
-                    ))
-                  ) : (
-                    <div className="p-2 text-center text-sm text-slate-400">
-                      No pending room notifications.
-                    </div>
-                  )}
-                </div>
+      {/* ================================================================= */}
+      {/* MOBILE DEVICE SCREEN UI MODE                                       */}
+      {/* ================================================================= */}
+      {isMobileUI ? (
+        <div className="flex-1 flex flex-col min-h-0 bg-[#080C16]">
+          {/* Mobile Compact Header */}
+          <header className="px-3.5 py-2.5 bg-[#0B101E] border-b border-white/8 flex items-center justify-between gap-2 shrink-0">
+            <div className="flex items-center gap-2 min-w-0">
+              <div className="w-8 h-8 rounded-xl bg-gradient-to-tr from-violet-600 to-cyan-500 flex items-center justify-center text-white shrink-0">
+                <Radio className="w-4 h-4 animate-pulse" />
               </div>
-            )}
-          </div>
-
-          <div
-            onClick={() => navigate('/dashboard')}
-            className="w-9 h-9 rounded-full bg-gradient-to-tr from-violet-600 to-indigo-600 flex items-center justify-center text-sm font-bold text-white ring-2 ring-violet-500/50 cursor-pointer hover:ring-violet-400 transition-all shrink-0"
-          >
-            {localName.slice(0, 2).toUpperCase()}
-          </div>
-        </div>
-      </header>
-
-      {/* ============================================================== */}
-      {/* 2. BODY CONTENT (3 COLUMNS)                                    */}
-      {/* ============================================================== */}
-      <div className="flex-1 flex overflow-hidden min-h-0">
-        {/* LEFT NAVIGATION SIDEBAR */}
-        <aside className="w-60 bg-[#0A0F1D] border-r border-white/6 flex flex-col justify-between shrink-0 hidden lg:flex">
-          <div className="p-4 space-y-4">
-            <button
-              onClick={() => navigate('/dashboard')}
-              className="w-full flex items-center space-x-3 px-3.5 py-2.5 rounded-2xl text-sm font-bold bg-violet-600/20 text-violet-300 border border-violet-500/30 transition-all shadow-sm"
-            >
-              <Home className="w-4 h-4 text-violet-400" />
-              <span>Home</span>
-            </button>
-
-            <button
-              onClick={() => navigate('/create')}
-              className="w-full flex items-center justify-center space-x-2 px-4 py-2.5 rounded-2xl text-sm font-black bg-gradient-to-r from-violet-600 via-indigo-600 to-cyan-500 text-white shadow-lg shadow-violet-600/30 hover:opacity-95 transition-all"
-            >
-              <Plus className="w-4 h-4 stroke-[3]" />
-              <span>Create Room</span>
-            </button>
-
-            <nav className="space-y-1 pt-1">
-              <button
-                onClick={() => navigate('/create?type=podcast')}
-                className="w-full flex items-center space-x-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold text-slate-300 hover:text-white hover:bg-white/4 transition-colors"
-              >
-                <Headphones className="w-4 h-4 text-slate-400" />
-                <span>Podcast</span>
-              </button>
-
-              <button
-                onClick={() => navigate('/create?type=classroom')}
-                className="w-full flex items-center space-x-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold text-slate-300 hover:text-white hover:bg-white/4 transition-colors"
-              >
-                <GraduationCap className="w-4 h-4 text-slate-400" />
-                <span>Classroom</span>
-              </button>
-
-              <button
-                onClick={() => navigate('/create?type=remote-support')}
-                className="w-full flex items-center space-x-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold text-slate-300 hover:text-white hover:bg-white/4 transition-colors"
-              >
-                <Headset className="w-4 h-4 text-slate-400" />
-                <span>Support</span>
-              </button>
-
-              <button
-                onClick={() => navigate('/dashboard')}
-                className="w-full flex items-center space-x-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold text-slate-300 hover:text-white hover:bg-white/4 transition-colors"
-              >
-                <Briefcase className="w-4 h-4 text-slate-400" />
-                <span>My Rooms</span>
-              </button>
-
-              <button
-                onClick={() => navigate('/dashboard')}
-                className="w-full flex items-center space-x-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold text-slate-300 hover:text-white hover:bg-white/4 transition-colors"
-              >
-                <Calendar className="w-4 h-4 text-slate-400" />
-                <span>Schedule</span>
-              </button>
-
-              <button
-                onClick={() => navigate('/dashboard')}
-                className="w-full flex items-center space-x-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold text-slate-300 hover:text-white hover:bg-white/4 transition-colors"
-              >
-                <Settings className="w-4 h-4 text-slate-400" />
-                <span>Settings</span>
-              </button>
-            </nav>
-          </div>
-
-          {/* Pro Card & User Footer (Live participant identity) */}
-          <div className="p-4 space-y-3">
-            <div className="p-4 rounded-2xl bg-gradient-to-br from-violet-950/40 via-[#13192B] to-indigo-950/40 border border-violet-500/20 relative overflow-hidden">
-              <div className="flex items-center space-x-2 text-violet-300 text-sm font-bold mb-1">
-                <Sparkles className="w-4 h-4 text-violet-400" />
-                <span>Upgrade to Pro</span>
-              </div>
-              <p className="text-sm text-slate-400 leading-snug mb-3">
-                Unlock more features for creators & educators.
-              </p>
-              <button
-                onClick={() => notificationService.showToast('Musica Pro upgrade options available in Dashboard', 'info')}
-                className="text-sm font-bold text-violet-300 hover:text-white flex items-center space-x-1"
-              >
-                <span>Go Pro</span>
-                <ArrowRight className="w-3.5 h-3.5 ml-0.5" />
-              </button>
-            </div>
-
-            <div className="flex items-center justify-between p-2.5 rounded-xl hover:bg-white/4 transition-colors cursor-pointer">
-              <div className="flex items-center space-x-2.5 min-w-0">
-                <div className="relative">
-                  <div className="w-8 h-8 rounded-full bg-gradient-to-tr from-violet-600 to-indigo-600 flex items-center justify-center text-sm font-bold text-white shrink-0">
-                    {localName.slice(0, 2).toUpperCase()}
-                  </div>
-                  <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 ring-2 ring-[#0A0F1D] absolute -bottom-0.5 -right-0.5" />
-                </div>
-                <div className="min-w-0">
-                  <p className="text-sm font-bold text-white truncate">{localName}</p>
-                  <p className="text-[10px] text-emerald-400 font-medium">● Online</p>
-                </div>
-              </div>
-              <ChevronDown className="w-3.5 h-3.5 text-slate-400" />
-            </div>
-          </div>
-        </aside>
-
-        {/* ============================================================== */}
-        {/* CENTER STAGE: ROOM HEADER, ADAPTIVE VIDEO GRID & BOTTOM DOCK   */}
-        {/* ============================================================== */}
-        <main className="flex-1 flex flex-col min-w-0 relative bg-[#080C16]">
-          {/* ROOM SUB-HEADER BAR */}
-          <div className="h-16 px-6 border-b border-white/6 flex items-center justify-between gap-4 shrink-0 bg-[#0A0F1D]">
-            <div className="flex items-center space-x-4 min-w-0">
-              <div className="w-10 h-10 rounded-2xl bg-gradient-to-tr from-violet-600/30 to-indigo-600/30 border border-violet-500/40 flex items-center justify-center text-violet-400 shrink-0 shadow-inner">
-                <Radio className="w-5 h-5 text-violet-400 animate-pulse" />
-              </div>
-
               <div className="min-w-0">
-                <div className="flex items-center space-x-2">
-                  <h1 className="text-base font-extrabold text-white truncate">
-                    {room?.roomName || 'Active Room'}
+                <div className="flex items-center gap-1.5">
+                  <h1 className="text-sm font-extrabold text-white truncate max-w-[140px]">
+                    {room?.roomName || 'Musica Studio'}
                   </h1>
-                  <CheckCircle className="w-4 h-4 text-violet-400 shrink-0 fill-violet-400/20" />
-                  <span className="flex items-center space-x-1.5 px-2.5 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 font-bold text-[10px] uppercase tracking-wider shrink-0">
-                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                    <span>LIVE</span>
+                  <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 text-[9px] font-bold uppercase">
+                    LIVE
                   </span>
                 </div>
-                <p className="text-sm text-slate-400 truncate mt-0.5">
-                  {room?.description || 'Real-time collaborative audio & video session'}
-                </p>
-              </div>
-
-              {/* Real duration & participant counter */}
-              <div className="hidden sm:flex items-center space-x-3 text-sm text-slate-400 border-l border-white/8 pl-4">
-                <span className="font-mono text-slate-300">{formatDuration(elapsedSeconds)}</span>
-                <div className="flex items-center space-x-1">
-                  <Users className="w-3.5 h-3.5 text-slate-400" />
-                  <span>{participants.length || 1}</span>
+                <div className="flex items-center gap-2 text-[10px] text-slate-400">
+                  <button
+                    onClick={() => copyToClipboard(room?.roomId || '', 'Room ID copied!')}
+                    className="font-mono font-bold text-violet-300 flex items-center gap-1"
+                  >
+                    <span>#{room?.roomId}</span>
+                    <Copy className="w-2.5 h-2.5" />
+                  </button>
+                  <span>•</span>
+                  <span className="tabular-nums">{formatDuration(elapsedSeconds)}</span>
+                  <span>•</span>
+                  <span>{participants.length || 1} online</span>
                 </div>
               </div>
             </div>
 
-            {/* Action Buttons: Invite, Share, Leave */}
-            <div className="flex items-center space-x-2.5 shrink-0">
+            <div className="flex items-center gap-1.5 shrink-0">
               <button
-                onClick={handleCopyShareLink}
-                className="px-3.5 py-2 rounded-xl bg-[#13192B] hover:bg-slate-800 border border-white/8 text-slate-200 text-sm font-semibold flex items-center space-x-1.5 transition-all shadow-sm"
+                onClick={() => openMediaStudio('devices')}
+                className="p-2 rounded-xl bg-[#13192B] border border-white/10 text-slate-300"
+                title="Audio & Device Settings"
               >
-                <UserPlus className="w-3.5 h-3.5 text-slate-400" />
-                <span>Invite</span>
-              </button>
-
-              <button
-                onClick={handleCopyShareLink}
-                className="px-3.5 py-2 rounded-xl bg-[#13192B] hover:bg-slate-800 border border-white/8 text-slate-200 text-sm font-semibold flex items-center space-x-1.5 transition-all shadow-sm"
-              >
-                <Share2 className="w-3.5 h-3.5 text-slate-400" />
-                <span>Share</span>
+                <Sliders className="w-4 h-4" />
               </button>
 
               <button
@@ -608,707 +687,834 @@ export const StudioStage: React.FC<StudioStageProps> = ({ studio, onLeave }) => 
                   studio.leaveRoom();
                   onLeave();
                 }}
-                className="px-4 py-2 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/40 text-rose-300 text-sm font-bold flex items-center space-x-1.5 transition-all shadow-sm shadow-rose-950/20"
+                className="px-2.5 py-1.5 rounded-xl bg-rose-600/20 border border-rose-500/40 text-rose-300 text-xs font-bold flex items-center gap-1"
               >
-                <PhoneOff className="w-3.5 h-3.5 text-rose-400" />
-                <span>Leave Room</span>
+                <PhoneOff className="w-3.5 h-3.5" />
+                <span>Leave</span>
               </button>
             </div>
+          </header>
+
+          {/* Mobile Scrollable Stage */}
+          <div className="flex-1 min-h-0 overflow-y-auto p-3 space-y-3 pb-3">
+            {renderDeviceAudioBanner()}
+
+            {hasHeroStage && (
+              <div className="w-full aspect-video">{renderPrimaryMediaStage()}</div>
+            )}
+
+            {renderParticipantGrid(true)}
           </div>
 
-          {/* CENTER STAGE: DYNAMIC VIDEO GRID (PURE LIVE DATA) */}
-          <div className="flex-1 p-4 lg:p-6 overflow-hidden flex flex-col justify-between gap-4">
-            <div className="flex-1 min-h-0">
-              {/* LAYOUT: IF SCREEN SHARING OR PARTICIPANTS */}
-              {isAnyScreenSharing ? (
-                /* SCREEN SHARING LAYOUT MATCHING USER REFERENCE IMAGE */
-                <div className="h-full flex flex-col gap-4">
-                  {/* TOP ROW: LOCAL USER + FIRST REMOTE PARTICIPANT */}
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4 h-1/2 min-h-0">
-                    {/* 1. Local User (You) */}
-                    <div className={`rounded-3xl bg-[#0D1322] border border-white/8 relative overflow-hidden flex flex-col justify-between group shadow-xl transition-all ${
-                      activeSpeakerIds.includes(localParticipant?.id || '') ? 'ring-2 ring-emerald-500/50' : ''
-                    }`}>
-                      <div className="absolute top-3 right-3 z-20 opacity-0 group-hover:opacity-100 transition-opacity">
-                        <button
-                          onClick={toggleFullscreen}
-                          className="p-1.5 rounded-xl bg-black/40 hover:bg-black/70 backdrop-blur-md text-slate-300 hover:text-white transition-colors"
-                          title="Maximize"
-                        >
-                          <Maximize2 className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
+          {/* Mobile Bottom Control Dock */}
+          <div className="shrink-0 z-20 bg-[#0B101E]/95 backdrop-blur-2xl border-t border-white/10 px-3 py-2 pb-safe flex items-center justify-around">
+            <button
+              onClick={() => studio.toggleMicrophone?.()}
+              className={`flex flex-col items-center justify-center py-1 px-2 rounded-xl min-w-[54px] ${
+                !isMicMuted ? 'text-emerald-400' : 'text-rose-400'
+              }`}
+            >
+              <div
+                className={`w-10 h-10 rounded-full flex items-center justify-center mb-0.5 ${
+                  !isMicMuted
+                    ? 'bg-emerald-500/20 border border-emerald-500/40'
+                    : 'bg-[#151C2E] border border-white/10'
+                }`}
+              >
+                {isMicMuted ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
+              </div>
+              <span className="text-[10px] font-bold">{isMicMuted ? 'Unmute' : 'Mic On'}</span>
+            </button>
 
-                      <div className="flex-1 flex items-center justify-center relative overflow-hidden bg-gradient-to-b from-[#13192B] to-[#0A0E1A]">
-                        {isCameraEnabled ? (
-                          <video ref={localVideoRef} autoPlay playsInline muted className="w-full h-full object-cover" />
-                        ) : (
-                          <div className="flex flex-col items-center space-y-3">
-                            <div className={`w-20 h-20 rounded-full bg-gradient-to-tr from-violet-600 via-purple-600 to-indigo-500 flex items-center justify-center text-2xl font-black text-white shadow-xl ${
-                              !isMicMuted ? 'ring-4 ring-emerald-400 scale-105' : ''
-                            }`}>
-                              {localName.slice(0, 2).toUpperCase()}
-                            </div>
-                          </div>
-                        )}
-                      </div>
+            <button
+              onClick={() => studio.toggleCamera?.()}
+              className={`flex flex-col items-center justify-center py-1 px-2 rounded-xl min-w-[54px] ${
+                isCameraEnabled ? 'text-violet-300' : 'text-slate-400'
+              }`}
+            >
+              <div
+                className={`w-10 h-10 rounded-full flex items-center justify-center mb-0.5 ${
+                  isCameraEnabled
+                    ? 'bg-violet-600/25 border border-violet-500/40'
+                    : 'bg-[#151C2E] border border-white/10'
+                }`}
+              >
+                {isCameraEnabled ? <Video className="w-4 h-4" /> : <VideoOff className="w-4 h-4" />}
+              </div>
+              <span className="text-[10px] font-bold">Camera</span>
+            </button>
 
-                      <div className="p-3 bg-gradient-to-t from-black/80 via-black/40 to-transparent absolute bottom-0 inset-x-0 z-10 flex items-center justify-between">
-                        <div className="inline-flex items-center space-x-1.5 px-3 py-1 rounded-full bg-[#13192B]/90 backdrop-blur-md border border-white/10 text-sm font-bold text-white shadow-sm">
-                          {isMicMuted ? <MicOff className="w-3.5 h-3.5 text-rose-400" /> : <Mic className="w-3.5 h-3.5 text-emerald-400" />}
-                          <span>You</span>
-                          {isHost && <Crown className="w-3 h-3 text-amber-400 ml-1" />}
-                        </div>
-                      </div>
-                    </div>
+            <button
+              onClick={() => openMediaStudio('audio-file')}
+              className={`flex flex-col items-center justify-center py-1 px-2 rounded-xl min-w-[54px] ${
+                isAnyScreenSharing || isAudioStreamActive ? 'text-cyan-300' : 'text-slate-300'
+              }`}
+            >
+              <div
+                className={`w-10 h-10 rounded-full flex items-center justify-center mb-0.5 ${
+                  isAnyScreenSharing || isAudioStreamActive
+                    ? 'bg-cyan-500/25 border border-cyan-400/50'
+                    : 'bg-gradient-to-tr from-violet-600 to-cyan-500 text-white'
+                }`}
+              >
+                <Radio className="w-4 h-4" />
+              </div>
+              <span className="text-[10px] font-bold">Stream</span>
+            </button>
 
-                    {/* 2. Remote Participant 1 (e.g. Sophia) or Invite Card if alone */}
-                    {remoteParticipants.length > 0 ? (
-                      <RemoteParticipantTile
-                        participant={remoteParticipants[0]}
-                        cameraStream={remoteCameraStreams[remoteParticipants[0].id]}
-                        isSpeaking={activeSpeakerIds.includes(remoteParticipants[0].id)}
-                        onMaximize={toggleFullscreen}
-                      />
-                    ) : (
-                      <div className="rounded-3xl bg-[#0D1322] border border-white/8 p-6 flex flex-col items-center justify-center text-center space-y-3 shadow-xl">
-                        <div className="w-12 h-12 rounded-2xl bg-violet-600/20 border border-violet-500/30 flex items-center justify-center text-violet-400">
-                          <Users className="w-6 h-6 animate-pulse" />
-                        </div>
-                        <div className="space-y-1">
-                          <h4 className="text-sm font-bold text-white">Invite Collaborators</h4>
-                          <p className="text-[11px] text-slate-400 max-w-xs">
-                            Room ID: <span className="text-violet-300 font-mono font-bold">{room?.roomId}</span>
-                          </p>
-                        </div>
-                        <button
-                          onClick={handleCopyShareLink}
-                          className="px-3 py-1.5 rounded-xl bg-violet-600 hover:bg-violet-500 text-white text-sm font-bold flex items-center space-x-1 transition-all"
-                        >
-                          <Copy className="w-3.5 h-3.5" />
-                          <span>Copy Link</span>
-                        </button>
-                      </div>
-                    )}
-                  </div>
+            <button
+              onClick={() => openMobileSheetTab('chat')}
+              className="relative flex flex-col items-center justify-center py-1 px-2 rounded-xl min-w-[54px] text-slate-300"
+            >
+              <div className="w-10 h-10 rounded-full bg-[#151C2E] border border-white/10 flex items-center justify-center mb-0.5">
+                <MessageSquare className="w-4 h-4" />
+              </div>
+              <span className="text-[10px] font-bold">Chat</span>
+              {unreadChatCount > 0 && (
+                <span className="absolute top-0.5 right-2 min-w-[16px] h-4 px-1 rounded-full bg-rose-500 text-white text-[9px] font-bold flex items-center justify-center">
+                  {unreadChatCount}
+                </span>
+              )}
+            </button>
 
-                  {/* BOTTOM ROW: SCREEN SHARE (LEFT) + REMAINING PARTICIPANTS (RIGHT) */}
-                  <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 h-1/2 min-h-0">
-                    {/* Screen Share Tile (Span 2 Cols if remotes, full width otherwise) */}
-                    <div className={`${remoteParticipants.length > 1 ? 'lg:col-span-2' : 'lg:col-span-3'} rounded-3xl bg-[#0D1322] border-2 border-violet-500/40 relative overflow-hidden flex flex-col justify-between group shadow-2xl`}>
-                      <div className="absolute top-3 inset-x-3 z-10 flex items-center justify-between">
-                        <div className="inline-flex items-center space-x-1.5 px-3 py-1 rounded-full bg-violet-600/60 backdrop-blur-md border border-violet-400/40 text-sm font-bold text-violet-100 shadow-sm">
-                          <Monitor className="w-3.5 h-3.5 text-violet-200" />
-                          <span>Sharing Screen</span>
-                        </div>
-                        <button
-                          onClick={toggleFullscreen}
-                          className="p-1.5 rounded-xl bg-black/40 hover:bg-black/70 backdrop-blur-md text-slate-300 hover:text-white transition-colors"
-                        >
-                          <Maximize2 className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                      <div className="flex-1 flex items-center justify-center bg-black">
-                        <video
-                          ref={screenVideoRef}
-                          autoPlay
-                          playsInline
-                          muted={isHost}
-                          className="w-full h-full object-contain"
-                        />
-                      </div>
-                    </div>
+            <button
+              onClick={() => setMobileMoreOpen(true)}
+              className="relative flex flex-col items-center justify-center py-1 px-2 rounded-xl min-w-[54px] text-slate-300"
+            >
+              <div className="w-10 h-10 rounded-full bg-[#151C2E] border border-white/10 flex items-center justify-center mb-0.5">
+                <MoreHorizontal className="w-4 h-4" />
+              </div>
+              <span className="text-[10px] font-bold">More</span>
+              {pendingJoinRequests.length > 0 && (
+                <span className="absolute top-0.5 right-2 w-2.5 h-2.5 rounded-full bg-amber-400" />
+              )}
+            </button>
+          </div>
 
-                    {/* Remaining Participants Column (Span 1 Col) */}
-                    {remoteParticipants.length > 1 && (
-                      <div className="flex flex-col gap-3 min-h-0 overflow-y-auto">
-                        {remoteParticipants.slice(1).map((p) => (
-                          <div key={p.id} className="flex-1 min-h-[120px]">
-                            <RemoteParticipantTile
-                              participant={p}
-                              cameraStream={remoteCameraStreams[p.id]}
-                              isSpeaking={activeSpeakerIds.includes(p.id)}
-                              onMaximize={toggleFullscreen}
-                              className="h-full"
-                            />
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                  </div>
+          {/* Mobile Activity Bottom Sheet (Chat, People, Queue, Files, Notes) */}
+          {mobileSheetOpen && (
+            <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-end">
+              <div className="w-full h-[78vh] rounded-t-3xl bg-[#0A0F1D] border-t border-white/15 flex flex-col overflow-hidden shadow-2xl">
+                <div className="px-4 py-3 border-b border-white/8 flex items-center justify-between bg-[#0B101E]">
+                  <span className="text-xs font-extrabold uppercase tracking-wider text-slate-300">
+                    Room Activity
+                  </span>
+                  <button
+                    onClick={() => setMobileSheetOpen(false)}
+                    className="p-1.5 rounded-lg bg-white/5 text-slate-400 hover:text-white"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
                 </div>
-              ) : remoteParticipants.length === 0 ? (
-                /* ALONE IN ROOM: SHOW HOST + INVITE CALLOUT CARD */
-                <div className="h-full grid grid-cols-1 md:grid-cols-2 gap-4">
-                  {/* Local User Card */}
-                  <div className={`rounded-3xl bg-[#0D1322] border border-white/8 relative overflow-hidden flex flex-col justify-between group shadow-xl transition-all ${
-                    activeSpeakerIds.includes(localParticipant?.id || '') ? 'ring-2 ring-emerald-500/50' : ''
-                  }`}>
-                    <div className="absolute top-3 right-3 z-10 opacity-0 group-hover:opacity-100 transition-opacity">
-                      <button onClick={toggleFullscreen} className="p-1.5 rounded-lg bg-slate-900/80 text-slate-300 hover:text-white">
-                        <Maximize2 className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
+                <StudioActivityPanel
+                  activeTab={activeTab}
+                  onTabChange={setActiveTab}
+                  studio={studio}
+                  searchQuery={searchQuery}
+                  onTriggerReaction={triggerReaction}
+                  onCloseMobile={() => setMobileSheetOpen(false)}
+                />
+              </div>
+            </div>
+          )}
 
-                    <div className="flex-1 flex items-center justify-center relative overflow-hidden bg-gradient-to-b from-[#13192B] to-[#0A0E1A]">
-                      {isCameraEnabled ? (
-                        <video ref={localVideoRef} autoPlay playsInline muted className="w-full h-full object-cover" />
-                      ) : (
-                        <div className="flex flex-col items-center space-y-3">
-                          <div className="w-24 h-24 rounded-full bg-gradient-to-tr from-violet-600 via-purple-600 to-indigo-500 flex items-center justify-center text-3xl font-black text-white shadow-2xl shadow-violet-600/30 border border-white/10">
-                            {localName.slice(0, 2).toUpperCase()}
-                          </div>
-                          <div className="flex items-center space-x-1 h-5">
-                            <span className={`w-1 rounded-full ${!isMicMuted ? 'h-4 bg-emerald-400 animate-pulse' : 'h-1.5 bg-slate-600'}`} />
-                            <span className={`w-1 rounded-full ${!isMicMuted ? 'h-6 bg-violet-400 animate-pulse' : 'h-1.5 bg-slate-600'}`} style={{ animationDelay: '100ms' }} />
-                            <span className={`w-1 rounded-full ${!isMicMuted ? 'h-3 bg-cyan-400 animate-pulse' : 'h-1.5 bg-slate-600'}`} style={{ animationDelay: '200ms' }} />
-                          </div>
-                        </div>
-                      )}
-                    </div>
-
-                    <div className="p-3 flex items-center justify-between bg-gradient-to-t from-black/80 via-black/40 to-transparent absolute bottom-0 inset-x-0 z-10">
-                      <div className="inline-flex items-center space-x-1.5 px-3 py-1 rounded-full bg-[#13192B]/90 backdrop-blur-md border border-white/10 text-sm font-bold text-white shadow-sm">
-                        {isMicMuted ? <MicOff className="w-3.5 h-3.5 text-rose-400" /> : <Mic className="w-3.5 h-3.5 text-emerald-400" />}
-                        <span>{localName} (You)</span>
-                        {isHost && <Crown className="w-3 h-3 text-amber-400 ml-1" />}
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Waiting for Participants Card */}
-                  <div className="rounded-3xl bg-[#0D1322] border border-white/8 p-8 flex flex-col items-center justify-center text-center space-y-4 shadow-xl">
-                    <div className="w-16 h-16 rounded-2xl bg-violet-600/20 border border-violet-500/30 flex items-center justify-center text-violet-400 shadow-inner">
-                      <Users className="w-8 h-8 animate-pulse" />
-                    </div>
-                    <div className="space-y-1">
-                      <h3 className="text-xl font-black text-white tracking-tight">Ready to Collaborate</h3>
-                      <p className="text-sm text-slate-400 max-w-xs">
-                        You are the first in the room. Share the room code or invite link to start streaming together.
-                      </p>
-                    </div>
-
-                    <div className="p-3 rounded-2xl bg-[#13192B] border border-white/10 flex items-center space-x-3">
-                      <span className="text-sm font-mono font-bold text-violet-300">
-                        {room?.roomId || 'ROOM'}
-                      </span>
-                      <button
-                        onClick={handleCopyShareLink}
-                        className="px-3 py-1 rounded-xl bg-violet-600 hover:bg-violet-500 text-white text-sm font-bold flex items-center space-x-1 transition-all"
-                      >
-                        <Copy className="w-3.5 h-3.5" />
-                        <span>Copy Invite Link</span>
-                      </button>
-                    </div>
-                  </div>
+          {/* Mobile More Actions Sheet */}
+          {mobileMoreOpen && (
+            <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-end">
+              <div className="w-full rounded-t-3xl bg-[#101627] border-t border-white/15 p-5 pb-8 space-y-4 shadow-2xl">
+                <div className="flex items-center justify-between">
+                  <span className="text-sm font-bold text-white">Studio Controls & Panels</span>
+                  <button
+                    onClick={() => setMobileMoreOpen(false)}
+                    className="p-1.5 rounded-lg bg-white/5 text-slate-400"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
                 </div>
-              ) : (
-                /* MULTIPLE REAL PARTICIPANTS: BALANCED GRID */
-                <div className={`h-full grid gap-4 ${
-                  remoteParticipants.length === 1 
-                    ? 'grid-cols-1 md:grid-cols-2' 
-                    : remoteParticipants.length === 2 
-                    ? 'grid-cols-1 md:grid-cols-3' 
-                    : 'grid-cols-1 md:grid-cols-2 lg:grid-cols-2'
-                }`}>
-                  {/* Local User Card */}
-                  <div className={`rounded-3xl bg-[#0D1322] border border-white/8 relative overflow-hidden flex flex-col justify-between group shadow-xl transition-all ${
-                    activeSpeakerIds.includes(localParticipant?.id || '') ? 'ring-2 ring-emerald-500/50' : ''
-                  }`}>
-                    <div className="absolute top-3 right-3 z-20 opacity-0 group-hover:opacity-100 transition-opacity">
-                      <button onClick={toggleFullscreen} className="p-1.5 rounded-xl bg-black/40 text-slate-300 hover:text-white">
-                        <Maximize2 className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                    <div className="flex-1 flex items-center justify-center relative overflow-hidden bg-gradient-to-b from-[#13192B] to-[#0A0E1A]">
-                      {isCameraEnabled ? (
-                        <video ref={localVideoRef} autoPlay playsInline muted className="w-full h-full object-cover" />
-                      ) : (
-                        <div className="flex flex-col items-center space-y-3">
-                          <div className="w-20 h-20 rounded-full bg-gradient-to-tr from-violet-600 to-indigo-600 flex items-center justify-center text-2xl font-black text-white shadow-xl">
-                            {localName.slice(0, 2).toUpperCase()}
-                          </div>
-                        </div>
-                      )}
-                    </div>
-                    <div className="p-3 bg-gradient-to-t from-black/80 via-black/40 to-transparent absolute bottom-0 inset-x-0 z-10 flex items-center justify-between">
-                      <div className="inline-flex items-center space-x-1.5 px-3 py-1 rounded-full bg-[#13192B]/90 backdrop-blur-md border border-white/10 text-sm font-bold text-white shadow-sm">
-                        {isMicMuted ? <MicOff className="w-3.5 h-3.5 text-rose-400" /> : <Mic className="w-3.5 h-3.5 text-emerald-400" />}
-                        <span>You</span>
-                        {isHost && <Crown className="w-3 h-3 text-amber-400 ml-1" />}
-                      </div>
-                    </div>
-                  </div>
 
-                  {/* Remote Participants Real Cards */}
-                  {remoteParticipants.map((p) => (
-                    <RemoteParticipantTile
-                      key={p.id}
-                      participant={p}
-                      cameraStream={remoteCameraStreams[p.id]}
-                      isSpeaking={activeSpeakerIds.includes(p.id)}
-                      onMaximize={toggleFullscreen}
-                    />
+                {/* Quick Emoji Row */}
+                <div className="flex items-center justify-between p-2.5 rounded-2xl bg-[#0B1020] border border-white/8">
+                  {reactionsList.map((em) => (
+                    <button
+                      key={em}
+                      onClick={() => {
+                        triggerReaction(em);
+                        setMobileMoreOpen(false);
+                      }}
+                      className="text-2xl p-1 active:scale-125 transition-transform"
+                    >
+                      {em}
+                    </button>
                   ))}
                 </div>
-              )}
-            </div>
 
-            {/* ============================================================== */}
-            {/* 3. BOTTOM FLOATING CONTROL DOCK                                */}
-            {/* ============================================================== */}
-            <div className="h-20 rounded-3xl bg-[#0D1322]/95 backdrop-blur-2xl border border-white/10 px-6 flex items-center justify-between gap-4 shadow-2xl shrink-0">
-              {/* Left Status: Connected Signal Bars & End-to-End Encrypted */}
-              <div className="hidden sm:flex items-center space-x-4 shrink-0">
-                <div className="flex items-center space-x-1.5 text-emerald-400 text-sm font-bold">
-                  <div className="flex items-end space-x-0.5 h-3.5">
-                    <span className="w-0.5 h-1.5 bg-emerald-400 rounded-full" />
-                    <span className="w-0.5 h-2.5 bg-emerald-400 rounded-full" />
-                    <span className="w-0.5 h-3.5 bg-emerald-400 rounded-full" />
-                  </div>
-                  <span>Connected</span>
-                </div>
-                <div className="flex items-center space-x-1.5 text-slate-400 text-sm font-medium">
-                  <Lock className="w-3.5 h-3.5 text-slate-400" />
-                  <span>End-to-End Encrypted</span>
-                </div>
-              </div>
-
-              {/* Center Action Controls */}
-              <div className="flex items-center space-x-3 sm:space-x-5 mx-auto">
-                {/* 1. Mic Button */}
-                <div className="flex flex-col items-center space-y-1">
+                <div className="grid grid-cols-3 gap-2.5">
                   <button
-                    onClick={() => studio.toggleMicrophone()}
-                    className={`w-12 h-12 rounded-full flex items-center justify-center transition-all ${
-                      isMicMuted
-                        ? 'bg-[#182033] hover:bg-slate-700 text-slate-300 border border-white/10'
-                        : 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 shadow-lg shadow-emerald-500/20'
-                    }`}
+                    onClick={() => openMobileSheetTab('participants')}
+                    className="p-3 rounded-2xl bg-[#0B1020] border border-white/8 flex flex-col items-center gap-1 text-xs font-semibold text-slate-200"
                   >
-                    {isMicMuted ? <MicOff className="w-5 h-5 text-rose-400" /> : <Mic className="w-5 h-5 text-emerald-400" />}
+                    <Users className="w-4 h-4 text-violet-400" />
+                    <span>People ({participants.length})</span>
                   </button>
-                  <span className="text-[10px] font-medium text-slate-400">
-                    {isMicMuted ? 'Unmute' : 'Mute'}
-                  </span>
-                </div>
 
-                {/* 2. Video Camera Button */}
-                <div className="flex flex-col items-center space-y-1">
                   <button
-                    onClick={() => studio.toggleCamera()}
-                    className={`w-12 h-12 rounded-full flex items-center justify-center transition-all ${
-                      !isCameraEnabled
-                        ? 'bg-[#182033] hover:bg-slate-700 text-slate-300 border border-white/10'
-                        : 'bg-violet-600/25 text-violet-300 border border-violet-500/40 shadow-lg shadow-violet-600/20'
-                    }`}
+                    onClick={() => openMobileSheetTab('queue')}
+                    className="p-3 rounded-2xl bg-[#0B1020] border border-white/8 flex flex-col items-center gap-1 text-xs font-semibold text-slate-200"
                   >
-                    {!isCameraEnabled ? <VideoOff className="w-5 h-5 text-slate-400" /> : <Video className="w-5 h-5 text-violet-400" />}
+                    <Music className="w-4 h-4 text-cyan-400" />
+                    <span>Music Queue</span>
                   </button>
-                  <span className="text-[10px] font-medium text-slate-400">
-                    {isCameraEnabled ? 'Stop Video' : 'Start Video'}
-                  </span>
-                </div>
 
-                {/* 3. Screen Share Button */}
-                <div className="flex flex-col items-center space-y-1">
+                  <button
+                    onClick={() => openMobileSheetTab('files')}
+                    className="p-3 rounded-2xl bg-[#0B1020] border border-white/8 flex flex-col items-center gap-1 text-xs font-semibold text-slate-200"
+                  >
+                    <Share2 className="w-4 h-4 text-emerald-400" />
+                    <span>Files & Notes</span>
+                  </button>
+
+                  <button
+                    onClick={() => openMediaStudio('screen')}
+                    className="p-3 rounded-2xl bg-[#0B1020] border border-white/8 flex flex-col items-center gap-1 text-xs font-semibold text-slate-200"
+                  >
+                    <Monitor className="w-4 h-4 text-cyan-400" />
+                    <span>Share Screen</span>
+                  </button>
+
+                  {isHost ? (
+                    <button
+                      onClick={() => {
+                        setShowYoutubeModal(true);
+                        setMobileMoreOpen(false);
+                      }}
+                      className="p-3 rounded-2xl bg-[#0B1020] border border-white/8 flex flex-col items-center gap-1 text-xs font-semibold text-slate-200"
+                    >
+                      <Tv className="w-4 h-4 text-rose-400" />
+                      <span>YouTube Sync</span>
+                    </button>
+                  ) : (
+                    <button
+                      onClick={() => {
+                        studio.toggleRaiseHand?.(isHandRaised);
+                        setMobileMoreOpen(false);
+                      }}
+                      className="p-3 rounded-2xl bg-[#0B1020] border border-white/8 flex flex-col items-center gap-1 text-xs font-semibold text-slate-200"
+                    >
+                      <Hand className="w-4 h-4 text-amber-400" />
+                      <span>{isHandRaised ? 'Lower Hand' : 'Raise Hand'}</span>
+                    </button>
+                  )}
+
                   <button
                     onClick={() => {
-                      if (isSharing) studio.stopScreenShare();
-                      else studio.startScreenShare();
+                      handleCopyShareLink();
+                      setMobileMoreOpen(false);
                     }}
-                    className={`w-12 h-12 rounded-full flex items-center justify-center transition-all ${
-                      !isSharing
-                        ? 'bg-[#182033] hover:bg-slate-700 text-slate-300 border border-white/10'
-                        : 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/40 shadow-lg shadow-cyan-500/20'
-                    }`}
+                    className="p-3 rounded-2xl bg-[#0B1020] border border-white/8 flex flex-col items-center gap-1 text-xs font-semibold text-slate-200"
                   >
-                    <Monitor className={`w-5 h-5 ${isSharing ? 'text-cyan-400' : 'text-slate-300'}`} />
+                    <UserPlus className="w-4 h-4 text-violet-400" />
+                    <span>Invite Link</span>
                   </button>
-                  <span className="text-[10px] font-medium text-slate-400">Share</span>
-                </div>
 
-                {/* 4. Emoji Reactions Button */}
-                <div className="flex flex-col items-center space-y-1 relative">
-                  <button
-                    onClick={() => setShowEmojiPicker(!showEmojiPicker)}
-                    className="w-12 h-12 rounded-full bg-[#182033] hover:bg-slate-700 text-slate-300 border border-white/10 flex items-center justify-center transition-all"
-                  >
-                    <Smile className="w-5 h-5 text-amber-400" />
-                  </button>
-                  <span className="text-[10px] font-medium text-slate-400">React</span>
-
-                  {showEmojiPicker && (
-                    <div className="absolute bottom-16 left-1/2 -translate-x-1/2 p-2 rounded-2xl bg-[#13192B] border border-white/15 shadow-2xl flex items-center space-x-2 z-50">
-                      {reactionsList.map((emoji) => (
-                        <button
-                          key={emoji}
-                          onClick={() => triggerReaction(emoji)}
-                          className="text-xl p-1.5 hover:scale-125 transition-transform"
-                        >
-                          {emoji}
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                </div>
-
-                {/* 5. More Options Menu */}
-                <div className="flex flex-col items-center space-y-1 relative">
-                  <button
-                    onClick={() => setShowMoreMenu(!showMoreMenu)}
-                    className="w-12 h-12 rounded-full bg-[#182033] hover:bg-slate-700 text-slate-300 border border-white/10 flex items-center justify-center transition-all"
-                  >
-                    <MoreHorizontal className="w-5 h-5 text-slate-300" />
-                  </button>
-                  <span className="text-[10px] font-medium text-slate-400">More</span>
-
-                  {showMoreMenu && (
-                    <div className="absolute bottom-16 right-0 w-48 py-2 rounded-2xl bg-[#13192B] border border-white/15 shadow-2xl z-50 space-y-1">
-                      {!isHost && (
-                        <button
-                          onClick={() => {
-                            toggleRaiseHand();
-                            setShowMoreMenu(false);
-                          }}
-                          className="w-full px-4 py-2 text-left text-sm text-slate-300 hover:text-white hover:bg-white/6 flex items-center space-x-2"
-                        >
-                          <Hand className="w-4 h-4 text-amber-400" />
-                          <span>{handRaised ? 'Lower Hand' : 'Raise Hand'}</span>
-                        </button>
+                  {isHost && (
+                    <button
+                      onClick={() => {
+                        studio.toggleRoomLock?.(room?.locked || false);
+                        setMobileMoreOpen(false);
+                      }}
+                      className="p-3 rounded-2xl bg-[#0B1020] border border-white/8 flex flex-col items-center gap-1 text-xs font-semibold text-slate-200"
+                    >
+                      {room?.locked ? (
+                        <Lock className="w-4 h-4 text-amber-400" />
+                      ) : (
+                        <Unlock className="w-4 h-4 text-slate-300" />
                       )}
-                      <button
-                        onClick={() => {
-                          handleCopyShareLink();
-                          setShowMoreMenu(false);
-                        }}
-                        className="w-full px-4 py-2 text-left text-sm text-slate-300 hover:text-white hover:bg-white/6 flex items-center space-x-2"
-                      >
-                        <Share2 className="w-4 h-4 text-slate-400" />
-                        <span>Copy Room Link</span>
-                      </button>
-                      <button
-                        onClick={() => {
-                          notificationService.showToast('Audio echo cancellation & spatial filters enabled', 'info');
-                          setShowMoreMenu(false);
-                        }}
-                        className="w-full px-4 py-2 text-left text-sm text-slate-300 hover:text-white hover:bg-white/6 flex items-center space-x-2"
-                      >
-                        <Settings className="w-4 h-4 text-slate-400" />
-                        <span>Audio Settings</span>
-                      </button>
-                    </div>
+                      <span>{room?.locked ? 'Unlock Room' : 'Lock Room'}</span>
+                    </button>
+                  )}
+
+                  {isHost && (
+                    <button
+                      onClick={() => {
+                        if (window.confirm('End broadcast for all participants?')) {
+                          studio.endRoomBroadcast?.();
+                          onLeave();
+                        }
+                      }}
+                      className="p-3 rounded-2xl bg-rose-600/20 border border-rose-500/40 flex flex-col items-center gap-1 text-xs font-bold text-rose-300"
+                    >
+                      <PhoneOff className="w-4 h-4" />
+                      <span>End Room</span>
+                    </button>
                   )}
                 </div>
+              </div>
+            </div>
+          )}
+        </div>
+      ) : (
+        /* ================================================================= */
+        /* DESKTOP STUDIO UI MODE                                             */
+        /* ================================================================= */
+        <>
+          {/* TOP GLOBAL APP HEADER */}
+          <header className="h-14 px-6 bg-[#0B101E] border-b border-white/8 flex items-center justify-between gap-4 shrink-0 z-20">
+            <div className="flex items-center space-x-5 min-w-0">
+              <div
+                className="flex items-center space-x-2.5 cursor-pointer group"
+                onClick={() => navigate('/dashboard')}
+              >
+                <div className="w-8 h-8 rounded-xl bg-gradient-to-tr from-violet-600 to-cyan-500 flex items-center justify-center text-white shadow-md">
+                  <Radio className="w-4 h-4 animate-pulse" />
+                </div>
+                <span className="text-lg font-black tracking-tight text-white group-hover:text-violet-300 transition-colors">
+                  Musica
+                </span>
+              </div>
 
-                {/* 6. Leave Red Circular Button */}
-                <div className="flex flex-col items-center space-y-1">
+              <div className="relative w-64 md:w-72">
+                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  ref={searchInputRef}
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Search people or chat..."
+                  className="w-full pl-9 pr-12 py-1.5 rounded-xl bg-[#13192B] border border-white/6 text-xs text-white placeholder-slate-400 focus:outline-none focus:border-violet-500/50"
+                />
+                <span className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[10px] font-mono text-slate-400 bg-white/6 px-1.5 py-0.5 rounded">
+                  ⌘K
+                </span>
+              </div>
+            </div>
+
+            <div className="flex items-center space-x-2.5 shrink-0">
+              {isHost && (
+                <button
+                  onClick={() => setShowYoutubeModal(true)}
+                  className="px-3 py-1.5 rounded-xl bg-red-600/15 hover:bg-red-600/25 border border-red-500/30 text-red-300 text-xs font-bold flex items-center gap-1.5"
+                >
+                  <Tv className="w-3.5 h-3.5" />
+                  <span>Watch Party</span>
+                </button>
+              )}
+
+              <button
+                onClick={() => openMediaStudio('audio-file')}
+                className="px-3 py-1.5 rounded-xl bg-violet-600/20 hover:bg-violet-600/30 border border-violet-500/30 text-violet-300 text-xs font-bold flex items-center gap-1.5"
+              >
+                <Music className="w-3.5 h-3.5" />
+                <span>Device Audio</span>
+              </button>
+
+              <div className="relative">
+                <button
+                  onClick={() => setShowNotifications(!showNotifications)}
+                  className="w-9 h-9 rounded-xl bg-[#13192B] hover:bg-slate-800 border border-white/8 flex items-center justify-center text-slate-300 relative"
+                >
+                  <Bell className="w-4 h-4" />
+                  {pendingJoinRequests.length > 0 && (
+                    <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-rose-500 text-[10px] font-bold text-white flex items-center justify-center">
+                      {pendingJoinRequests.length}
+                    </span>
+                  )}
+                </button>
+
+                {showNotifications && (
+                  <div className="absolute right-0 top-11 w-72 rounded-2xl bg-[#13192B] border border-white/10 shadow-2xl p-3 z-50 space-y-2">
+                    <div className="text-xs font-bold text-white pb-1.5 border-b border-white/8">
+                      Room Notifications
+                    </div>
+                    {pendingJoinRequests.length > 0 ? (
+                      pendingJoinRequests.map((req) => (
+                        <div key={req.socketId} className="p-2 rounded-xl bg-amber-500/10 border border-amber-500/20 text-xs">
+                          <p className="font-semibold text-white">{req.name} requested to join</p>
+                          <div className="flex space-x-2 mt-1.5">
+                            <button
+                              onClick={() => studio.admitUser?.(req.socketId)}
+                              className="px-2 py-0.5 bg-violet-600 rounded text-[10px] text-white"
+                            >
+                              Admit
+                            </button>
+                            <button
+                              onClick={() => studio.denyUser?.(req.socketId)}
+                              className="px-2 py-0.5 bg-slate-800 rounded text-[10px] text-slate-300"
+                            >
+                              Decline
+                            </button>
+                          </div>
+                        </div>
+                      ))
+                    ) : (
+                      <div className="p-2 text-center text-xs text-slate-400">No pending alerts.</div>
+                    )}
+                  </div>
+                )}
+              </div>
+            </div>
+          </header>
+
+          {/* 3-COLUMN WORKSPACE */}
+          <div className="flex-1 flex overflow-hidden min-h-0">
+            {/* LEFT SIDEBAR */}
+            <aside className="w-56 bg-[#0A0F1D] border-r border-white/6 flex flex-col justify-between shrink-0 hidden xl:flex">
+              <div className="p-3.5 space-y-3">
+                <button
+                  onClick={() => navigate('/dashboard')}
+                  className="w-full flex items-center space-x-2.5 px-3 py-2 rounded-xl text-xs font-bold bg-violet-600/20 text-violet-300 border border-violet-500/30"
+                >
+                  <Home className="w-4 h-4 text-violet-400" />
+                  <span>Dashboard</span>
+                </button>
+
+                <button
+                  onClick={() => navigate('/create')}
+                  className="w-full flex items-center justify-center space-x-1.5 px-3 py-2 rounded-xl text-xs font-black bg-gradient-to-r from-violet-600 to-cyan-500 text-white shadow-lg"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>New Room</span>
+                </button>
+
+                <nav className="space-y-1 pt-1">
+                  <button
+                    onClick={() => navigate('/create?type=podcast')}
+                    className="w-full flex items-center space-x-2.5 px-3 py-2 rounded-xl text-xs font-semibold text-slate-300 hover:text-white hover:bg-white/4"
+                  >
+                    <Headphones className="w-4 h-4 text-slate-400" />
+                    <span>Podcast Studio</span>
+                  </button>
+                  <button
+                    onClick={() => navigate('/create?type=classroom')}
+                    className="w-full flex items-center space-x-2.5 px-3 py-2 rounded-xl text-xs font-semibold text-slate-300 hover:text-white hover:bg-white/4"
+                  >
+                    <GraduationCap className="w-4 h-4 text-slate-400" />
+                    <span>Classroom</span>
+                  </button>
+                  <button
+                    onClick={() => navigate('/create?type=remote-support')}
+                    className="w-full flex items-center space-x-2.5 px-3 py-2 rounded-xl text-xs font-semibold text-slate-300 hover:text-white hover:bg-white/4"
+                  >
+                    <Headset className="w-4 h-4 text-slate-400" />
+                    <span>Remote Support</span>
+                  </button>
+                </nav>
+              </div>
+
+              {/* Real Telemetry & Profile Footer */}
+              <div className="p-3.5 space-y-2.5">
+                <div className="p-3 rounded-2xl bg-[#13192B] border border-white/8 space-y-1.5 text-[11px]">
+                  <div className="flex items-center justify-between text-slate-400 font-bold uppercase tracking-wider text-[10px]">
+                    <span>SFU Telemetry</span>
+                    <span className={liveKitConnected ? 'text-emerald-400' : 'text-amber-400'}>
+                      {liveKitConnected ? 'Connected' : 'Mesh'}
+                    </span>
+                  </div>
+                  <div className="flex justify-between text-slate-300 font-mono">
+                    <span>Bitrate</span>
+                    <span>{streamTelemetry.bitrateMbps} Mbps</span>
+                  </div>
+                  <div className="flex justify-between text-slate-300 font-mono">
+                    <span>FPS / Res</span>
+                    <span>{streamTelemetry.fps > 0 ? `${streamTelemetry.fps}fps` : streamTelemetry.resolution}</span>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2.5 p-2 rounded-xl bg-white/4">
+                  <div className="w-8 h-8 rounded-full bg-gradient-to-tr from-violet-600 to-indigo-600 flex items-center justify-center text-xs font-bold text-white shrink-0">
+                    {localName.slice(0, 2).toUpperCase()}
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-xs font-bold text-white truncate">{localName}</p>
+                    <p className="text-[10px] text-emerald-400 font-medium capitalize">{localParticipant?.role || 'Member'}</p>
+                  </div>
+                </div>
+              </div>
+            </aside>
+
+            {/* CENTER STAGE */}
+            <main className="flex-1 flex flex-col min-w-0 relative bg-[#080C16]">
+              {/* Room Sub-header */}
+              <div className="h-14 px-5 border-b border-white/6 flex items-center justify-between gap-4 shrink-0 bg-[#0A0F1D]">
+                <div className="flex items-center space-x-3 min-w-0">
+                  <div className="min-w-0">
+                    <div className="flex items-center space-x-2">
+                      <h1 className="text-sm font-extrabold text-white truncate">
+                        {room?.roomName || 'Active Room'}
+                      </h1>
+                      <CheckCircle className="w-3.5 h-3.5 text-violet-400 shrink-0" />
+                      <span className="px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 font-bold text-[10px] uppercase">
+                        LIVE
+                      </span>
+                    </div>
+                  </div>
+                  <div className="flex items-center space-x-3 text-xs text-slate-400 border-l border-white/8 pl-3">
+                    <button
+                      onClick={() => copyToClipboard(room?.roomId || '', 'Room ID copied!')}
+                      className="font-mono font-bold text-violet-300 hover:text-white flex items-center gap-1"
+                    >
+                      <span>#{room?.roomId}</span>
+                      <Copy className="w-3 h-3" />
+                    </button>
+                    <span className="font-mono text-slate-300">{formatDuration(elapsedSeconds)}</span>
+                    <span className="flex items-center gap-1">
+                      <Users className="w-3.5 h-3.5" />
+                      {participants.length || 1}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="flex items-center space-x-2 shrink-0">
+                  {isHost && (
+                    <button
+                      onClick={() => studio.toggleRoomLock?.(room?.locked || false)}
+                      className={`px-3 py-1.5 rounded-xl border text-xs font-semibold flex items-center gap-1.5 ${
+                        room?.locked
+                          ? 'bg-amber-500/20 border-amber-500/40 text-amber-300'
+                          : 'bg-[#13192B] border-white/8 text-slate-300'
+                      }`}
+                    >
+                      {room?.locked ? <Lock className="w-3.5 h-3.5" /> : <Unlock className="w-3.5 h-3.5" />}
+                      <span>{room?.locked ? 'Locked' : 'Lock'}</span>
+                    </button>
+                  )}
+
+                  <button
+                    onClick={handleCopyShareLink}
+                    className="px-3 py-1.5 rounded-xl bg-[#13192B] hover:bg-slate-800 border border-white/8 text-slate-200 text-xs font-semibold flex items-center space-x-1.5"
+                  >
+                    <UserPlus className="w-3.5 h-3.5 text-slate-400" />
+                    <span>Invite</span>
+                  </button>
+
                   <button
                     onClick={() => {
                       studio.leaveRoom();
                       onLeave();
                     }}
-                    className="w-12 h-12 rounded-full bg-rose-600 hover:bg-rose-500 text-white flex items-center justify-center shadow-lg shadow-rose-600/30 transition-all hover:scale-105 active:scale-95"
+                    className="px-3.5 py-1.5 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/40 text-rose-300 text-xs font-bold flex items-center space-x-1.5"
                   >
-                    <PhoneOff className="w-5 h-5 text-white" />
+                    <PhoneOff className="w-3.5 h-3.5" />
+                    <span>Leave</span>
                   </button>
-                  <span className="text-[10px] font-bold text-rose-400">Leave</span>
                 </div>
               </div>
 
-              {/* Right Controls: Gallery/Grid & Fullscreen */}
-              <div className="hidden sm:flex items-center space-x-2 shrink-0">
-                <button
-                  onClick={() => notificationService.showToast('Grid layout active', 'info')}
-                  className="p-3 rounded-xl bg-[#182033] hover:bg-slate-700 text-slate-300 hover:text-white border border-white/10 transition-colors"
-                  title="Grid View"
-                >
-                  <LayoutGrid className="w-4 h-4" />
-                </button>
-                <button
-                  onClick={toggleFullscreen}
-                  className="p-3 rounded-xl bg-[#182033] hover:bg-slate-700 text-slate-300 hover:text-white border border-white/10 transition-colors"
-                  title="Toggle Fullscreen"
-                >
-                  <Maximize2 className="w-4 h-4" />
-                </button>
-              </div>
-            </div>
-          </div>
-        </main>
+              {/* Stage Viewport */}
+              <div className="flex-1 p-4 lg:p-5 overflow-hidden flex flex-col gap-3 min-h-0">
+                {renderDeviceAudioBanner()}
 
-        {/* ============================================================== */}
-        {/* 4. RIGHT ACTIVITY PANEL (Chat, Participants, Files, Notes)     */}
-        {/* ============================================================== */}
-        <aside className="w-80 bg-[#0A0F1D] border-l border-white/6 flex flex-col justify-between shrink-0">
-          {/* TAB BAR */}
-          <div className="grid grid-cols-4 gap-1 p-3 border-b border-white/6 bg-[#0B101E] shrink-0">
-            <button
-              onClick={() => setActiveTab('chat')}
-              className={`flex flex-col items-center justify-center py-2 px-1 rounded-2xl text-[11px] font-bold transition-all ${
-                activeTab === 'chat'
-                  ? 'bg-violet-600/25 text-violet-300 border border-violet-500/30 shadow-sm'
-                  : 'text-slate-400 hover:text-slate-200 hover:bg-white/4'
-              }`}
-            >
-              <MessageSquare className="w-4 h-4 mb-1" />
-              <span>Chat</span>
-            </button>
+                <div className="flex-1 min-h-0 flex flex-col gap-3">
+                  {hasHeroStage ? (
+                    <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-4 gap-3">
+                      <div className="lg:col-span-3 min-h-0 h-full">{renderPrimaryMediaStage()}</div>
+                      <div className="min-h-0 overflow-y-auto flex flex-col gap-3">
+                        <RemoteParticipantTile
+                          participant={
+                            localParticipant || {
+                              id: 'local',
+                              name: localName,
+                              hasMic: !isMicMuted,
+                              role: 'audience',
+                            }
+                          }
+                          cameraStream={isCameraEnabled ? localCameraStream : null}
+                          isSpeaking={!isMicMuted}
+                          compact={true}
+                          className="min-h-[140px]"
+                        />
+                        {remoteParticipants.map((p) => (
+                          <RemoteParticipantTile
+                            key={p.id}
+                            participant={p}
+                            cameraStream={remoteCameraStreams[p.id]}
+                            isSpeaking={activeSpeakerIds.includes(p.id)}
+                            compact={true}
+                            className="min-h-[140px]"
+                          />
+                        ))}
+                      </div>
+                    </div>
+                  ) : (
+                    renderParticipantGrid(false)
+                  )}
+                </div>
 
-            <button
-              onClick={() => setActiveTab('participants')}
-              className={`flex flex-col items-center justify-center py-2 px-1 rounded-2xl text-[11px] font-bold transition-all ${
-                activeTab === 'participants'
-                  ? 'bg-violet-600/25 text-violet-300 border border-violet-500/30 shadow-sm'
-                  : 'text-slate-400 hover:text-slate-200 hover:bg-white/4'
-              }`}
-            >
-              <Users className="w-4 h-4 mb-1" />
-              <span>People ({participants.length || 1})</span>
-            </button>
-
-            <button
-              onClick={() => setActiveTab('files')}
-              className={`flex flex-col items-center justify-center py-2 px-1 rounded-2xl text-[11px] font-bold transition-all ${
-                activeTab === 'files'
-                  ? 'bg-violet-600/25 text-violet-300 border border-violet-500/30 shadow-sm'
-                  : 'text-slate-400 hover:text-slate-200 hover:bg-white/4'
-              }`}
-            >
-              <Folder className="w-4 h-4 mb-1" />
-              <span>Files</span>
-            </button>
-
-            <button
-              onClick={() => setActiveTab('notes')}
-              className={`flex flex-col items-center justify-center py-2 px-1 rounded-2xl text-[11px] font-bold transition-all ${
-                activeTab === 'notes'
-                  ? 'bg-violet-600/25 text-violet-300 border border-violet-500/30 shadow-sm'
-                  : 'text-slate-400 hover:text-slate-200 hover:bg-white/4'
-              }`}
-            >
-              <FileText className="w-4 h-4 mb-1" />
-              <span>Notes</span>
-            </button>
-          </div>
-
-          {/* TAB 1: REAL CHAT STREAM (ZERO DUMMY DATA) */}
-          {activeTab === 'chat' && (
-            <div className="flex-1 flex flex-col justify-between overflow-hidden">
-              <div ref={chatScrollRef} className="flex-1 p-4 space-y-4 overflow-y-auto">
-                {chatMessages.length === 0 ? (
-                  <div className="h-full flex flex-col items-center justify-center text-center p-6 space-y-2 text-slate-500">
-                    <MessageSquare className="w-8 h-8 text-slate-600" />
-                    <p className="text-sm font-semibold text-slate-400">No messages yet</p>
-                    <p className="text-[11px] leading-relaxed">
-                      Start the conversation by sending a greeting or sharing a link with room participants.
-                    </p>
+                {/* Desktop Control Dock */}
+                <div className="min-h-[4.5rem] py-2.5 rounded-3xl bg-[#0D1322]/95 backdrop-blur-2xl border border-white/10 px-4 xl:px-5 flex flex-wrap items-center justify-between gap-2 xl:gap-4 shadow-2xl shrink-0">
+                  <div className="flex items-center space-x-3 shrink-0">
+                    <div className="flex items-center space-x-1.5 text-emerald-400 text-xs font-bold">
+                      <Sparkles className="w-3.5 h-3.5" />
+                      <span>{connectionQuality}</span>
+                    </div>
+                    <div className="flex items-center space-x-1 text-slate-400 text-xs">
+                      <Lock className="w-3 h-3" />
+                      <span>DTLS-SRTP</span>
+                    </div>
                   </div>
-                ) : (
-                  chatMessages.map((msg) => {
-                    const isSelf = msg.senderName === localName;
-                    const hasUrl = msg.text.match(/(https?:\/\/[^\s]+)/g);
 
-                    return (
-                      <div key={msg.id} className="flex items-start space-x-3">
-                        <div className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 text-sm font-bold ${
-                          isSelf ? 'bg-violet-600 text-white' : 'bg-white/8 text-slate-200'
-                        }`}>
-                          {msg.senderName.slice(0, 1).toUpperCase()}
-                        </div>
-                        <div className="space-y-1 min-w-0 flex-1">
-                          <div className="flex items-center space-x-2">
-                            <span className="text-sm font-bold text-white">{msg.senderName}</span>
-                            <span className="text-[10px] text-slate-400">
-                              {new Date(msg.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                            </span>
-                          </div>
-
-                          <div className={`p-3 rounded-2xl text-sm leading-relaxed shadow-sm ${
-                            isSelf 
-                              ? 'bg-gradient-to-r from-violet-600/30 to-indigo-600/30 border border-violet-500/40 text-slate-100' 
-                              : 'bg-[#13192B] border border-white/6 text-slate-200'
-                          }`}>
-                            <p>{msg.text}</p>
-                            {hasUrl && (
-                              <div
-                                onClick={() => window.open(hasUrl[0], '_blank')}
-                                className="mt-2 p-2 rounded-xl bg-black/40 border border-white/10 flex items-center justify-between cursor-pointer hover:bg-black/60 transition-colors"
-                              >
-                                <div className="flex items-center space-x-2 truncate">
-                                  <Share2 className="w-3.5 h-3.5 text-violet-400 shrink-0" />
-                                  <span className="text-[11px] font-mono text-violet-300 truncate">
-                                    {hasUrl[0]}
-                                  </span>
-                                </div>
-                                <ExternalLink className="w-3 h-3 text-slate-400 shrink-0 ml-1.5" />
-                              </div>
-                            )}
-                          </div>
-                        </div>
-                      </div>
-                    );
-                  })
-                )}
-              </div>
-
-              {/* Chat Input Bar */}
-              <form onSubmit={handleSendMessage} className="p-3 border-t border-white/6 bg-[#0A0F1D]">
-                <div className="relative flex items-center bg-[#13192B] border border-white/8 rounded-2xl px-2 py-1 focus-within:border-violet-500/50 transition-colors">
-                  <button
-                    type="button"
-                    onClick={() => setShowEmojiPicker(!showEmojiPicker)}
-                    className="p-1.5 text-slate-400 hover:text-white transition-colors"
-                  >
-                    <Smile className="w-4 h-4" />
-                  </button>
-
-                  <input
-                    type="text"
-                    placeholder="Type a message..."
-                    value={chatInput}
-                    onChange={(e) => setChatInput(e.target.value)}
-                    className="flex-1 bg-transparent px-2 py-2 text-sm text-white placeholder-slate-400 focus:outline-none"
-                  />
-
-                  <button
-                    type="submit"
-                    disabled={!chatInput.trim()}
-                    className="w-8 h-8 rounded-full bg-violet-600 hover:bg-violet-500 disabled:opacity-40 text-white flex items-center justify-center transition-all shrink-0 shadow-md shadow-violet-600/30"
-                  >
-                    <Send className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              </form>
-            </div>
-          )}
-
-          {/* TAB 2: PARTICIPANTS (REAL PARTICIPANTS LIST) */}
-          {activeTab === 'participants' && (
-            <div className="flex-1 p-4 overflow-y-auto space-y-4">
-              <div className="space-y-2">
-                <span className="text-[10px] font-bold uppercase text-slate-400 tracking-wider">
-                  Participants ({participants.length || 1})
-                </span>
-                {participants.map((p) => {
-                  const isUserHost = p.role === 'owner' || p.role === 'host';
-                  return (
-                    <div key={p.id} className="p-3 rounded-2xl bg-[#13192B] border border-white/6 flex items-center justify-between">
-                      <div className="flex items-center space-x-3">
-                        <div className="w-8 h-8 rounded-full bg-violet-600/20 text-violet-300 font-bold text-sm flex items-center justify-center">
-                          {p.name.slice(0, 1).toUpperCase()}
-                        </div>
-                        <div>
-                          <div className="flex items-center space-x-1.5">
-                            <span className="text-sm font-bold text-white block">{p.name}</span>
-                            {isUserHost && <Crown className="w-3 h-3 text-amber-400" />}
-                          </div>
-                          <span className="text-[10px] text-slate-400 capitalize">{p.role}</span>
-                        </div>
-                      </div>
-                      <div className="flex items-center space-x-2">
-                        {p.hasMic ? <Mic className="w-3.5 h-3.5 text-emerald-400" /> : <MicOff className="w-3.5 h-3.5 text-rose-400" />}
-                      </div>
+                  <div className="flex flex-wrap items-center justify-center gap-2.5 xl:gap-4 mx-auto">
+                    <div className="flex flex-col items-center space-y-1">
+                      <button
+                        onClick={() => studio.toggleMicrophone?.()}
+                        className={`w-11 h-11 rounded-full flex items-center justify-center transition-all ${
+                          isMicMuted
+                            ? 'bg-[#182033] hover:bg-slate-700 text-slate-300 border border-white/10'
+                            : 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
+                        }`}
+                      >
+                        {isMicMuted ? <MicOff className="w-5 h-5 text-rose-400" /> : <Mic className="w-5 h-5 text-emerald-400" />}
+                      </button>
+                      <span className="text-[10px] font-medium text-slate-400">
+                        {isMicMuted ? 'Unmute' : 'Mute'}
+                      </span>
                     </div>
-                  );
-                })}
-              </div>
 
-              {/* Waiting Room (If Host and requests present) */}
-              {isHost && pendingJoinRequests.length > 0 && (
-                <div className="space-y-2 pt-2 border-t border-white/8">
-                  <span className="text-[10px] font-bold uppercase text-amber-400 tracking-wider">
-                    Waiting Room ({pendingJoinRequests.length})
-                  </span>
-                  {pendingJoinRequests.map((req) => (
-                    <div key={req.socketId} className="p-3 rounded-2xl bg-amber-500/10 border border-amber-500/20 flex items-center justify-between">
-                      <span className="text-sm font-bold text-white">{req.name}</span>
-                      <div className="flex items-center space-x-1.5">
-                        <button
-                          onClick={() => studio.denyUser?.(req.socketId)}
-                          className="px-2.5 py-1 rounded-lg text-[10px] font-semibold bg-slate-800 text-slate-300 hover:bg-slate-700"
-                        >
-                          Decline
-                        </button>
-                        <button
-                          onClick={() => studio.admitUser?.(req.socketId)}
-                          className="px-3 py-1 rounded-lg text-[10px] font-bold bg-violet-600 text-white hover:bg-violet-500"
-                        >
-                          Admit
-                        </button>
-                      </div>
+                    <div className="flex flex-col items-center space-y-1">
+                      <button
+                        onClick={() => studio.toggleCamera?.()}
+                        className={`w-11 h-11 rounded-full flex items-center justify-center transition-all ${
+                          !isCameraEnabled
+                            ? 'bg-[#182033] hover:bg-slate-700 text-slate-300 border border-white/10'
+                            : 'bg-violet-600/25 text-violet-300 border border-violet-500/40'
+                        }`}
+                      >
+                        {!isCameraEnabled ? <VideoOff className="w-5 h-5 text-slate-400" /> : <Video className="w-5 h-5 text-violet-400" />}
+                      </button>
+                      <span className="text-[10px] font-medium text-slate-400">Camera</span>
                     </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          )}
 
-          {/* TAB 3: FILES (LIVE USER SHARING) */}
-          {activeTab === 'files' && (
-            <div className="flex-1 p-4 overflow-y-auto space-y-4">
-              <span className="text-[10px] font-bold uppercase text-slate-400 tracking-wider">Session Files</span>
-              {sharedFiles.length === 0 ? (
-                <div className="p-6 text-center text-slate-500 space-y-2">
-                  <Folder className="w-8 h-8 text-slate-600 mx-auto" />
-                  <p className="text-sm text-slate-400">No files shared yet</p>
-                  <p className="text-[11px]">Upload a document, audio file, or image to share with the room.</p>
-                </div>
-              ) : (
-                sharedFiles.map((f, i) => (
-                  <div key={i} className="p-3 rounded-2xl bg-[#13192B] border border-white/6 flex items-center justify-between">
-                    <div className="flex items-center space-x-3">
-                      <div className="w-8 h-8 rounded-xl bg-violet-600/20 text-violet-400 flex items-center justify-center">
-                        <FileText className="w-4 h-4" />
-                      </div>
-                      <div>
-                        <span className="text-sm font-bold text-white block truncate max-w-[150px]">{f.name}</span>
-                        <span className="text-[10px] text-slate-400">{f.size} • {f.time}</span>
-                      </div>
+                    <div className="flex flex-col items-center space-y-1">
+                      <button
+                        disabled={!canShareScreen && !isSharing}
+                        onClick={() => {
+                          if (isSharing) studio.stopScreenShare?.();
+                          else openMediaStudio('screen');
+                        }}
+                        className={`w-11 h-11 rounded-full flex items-center justify-center transition-all disabled:opacity-40 ${
+                          !isSharing
+                            ? 'bg-[#182033] hover:bg-slate-700 text-slate-300 border border-white/10'
+                            : 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/40'
+                        }`}
+                      >
+                        <Monitor className={`w-5 h-5 ${isSharing ? 'text-cyan-400' : 'text-slate-300'}`} />
+                      </button>
+                      <span className="text-[10px] font-medium text-slate-400">
+                        {isSharing ? 'Stop Share' : 'Share'}
+                      </span>
                     </div>
+
+                    <div className="flex flex-col items-center space-y-1">
+                      <button
+                        onClick={() => openMediaStudio('audio-file')}
+                        className={`w-11 h-11 rounded-full flex items-center justify-center transition-all ${
+                          isAudioStreamActive
+                            ? 'bg-violet-600/25 text-violet-300 border border-violet-500/40'
+                            : 'bg-[#182033] hover:bg-slate-700 text-slate-300 border border-white/10'
+                        }`}
+                      >
+                        <Music className="w-5 h-5 text-cyan-400" />
+                      </button>
+                      <span className="text-[10px] font-medium text-slate-400">Audio</span>
+                    </div>
+
+                    <div className="flex flex-col items-center space-y-1 relative">
+                      <button
+                        onClick={() => setShowEmojiPicker(!showEmojiPicker)}
+                        className="w-11 h-11 rounded-full bg-[#182033] hover:bg-slate-700 text-slate-300 border border-white/10 flex items-center justify-center"
+                      >
+                        <Smile className="w-5 h-5 text-amber-400" />
+                      </button>
+                      <span className="text-[10px] font-medium text-slate-400">React</span>
+
+                      {showEmojiPicker && (
+                        <div className="absolute bottom-14 left-1/2 -translate-x-1/2 p-2 rounded-2xl bg-[#13192B] border border-white/15 shadow-2xl flex items-center space-x-1.5 z-50">
+                          {reactionsList.map((emoji) => (
+                            <button
+                              key={emoji}
+                              onClick={() => triggerReaction(emoji)}
+                              className="text-xl p-1 hover:scale-125 transition-transform"
+                            >
+                              {emoji}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="flex flex-col items-center space-y-1 relative">
+                      <button
+                        onClick={() => setShowMoreMenu(!showMoreMenu)}
+                        className="w-11 h-11 rounded-full bg-[#182033] hover:bg-slate-700 text-slate-300 border border-white/10 flex items-center justify-center"
+                      >
+                        <MoreHorizontal className="w-5 h-5 text-slate-300" />
+                      </button>
+                      <span className="text-[10px] font-medium text-slate-400">More</span>
+
+                      {showMoreMenu && (
+                        <div className="absolute bottom-14 right-0 w-52 py-2 rounded-2xl bg-[#13192B] border border-white/15 shadow-2xl z-50 space-y-1">
+                          {!isHost && (
+                            <button
+                              onClick={() => {
+                                studio.toggleRaiseHand?.(isHandRaised);
+                                setShowMoreMenu(false);
+                              }}
+                              className="w-full px-4 py-2 text-left text-xs text-slate-300 hover:text-white hover:bg-white/6 flex items-center space-x-2"
+                            >
+                              <Hand className="w-4 h-4 text-amber-400" />
+                              <span>{isHandRaised ? 'Lower Hand' : 'Raise Hand'}</span>
+                            </button>
+                          )}
+                          <button
+                            onClick={() => {
+                              openMediaStudio('devices');
+                              setShowMoreMenu(false);
+                            }}
+                            className="w-full px-4 py-2 text-left text-xs text-slate-300 hover:text-white hover:bg-white/6 flex items-center space-x-2"
+                          >
+                            <Sliders className="w-4 h-4 text-cyan-400" />
+                            <span>Audio & Camera Devices</span>
+                          </button>
+                          {isHost && (
+                            <button
+                              onClick={() => {
+                                setShowYoutubeModal(true);
+                                setShowMoreMenu(false);
+                              }}
+                              className="w-full px-4 py-2 text-left text-xs text-slate-300 hover:text-white hover:bg-white/6 flex items-center space-x-2"
+                            >
+                              <Tv className="w-4 h-4 text-rose-400" />
+                              <span>YouTube Watch Party</span>
+                            </button>
+                          )}
+                          {isHost && (
+                            <button
+                              onClick={() => {
+                                if (window.confirm('End broadcast for everyone?')) {
+                                  studio.endRoomBroadcast?.();
+                                  onLeave();
+                                }
+                              }}
+                              className="w-full px-4 py-2 text-left text-xs text-rose-300 hover:bg-rose-500/15 flex items-center space-x-2 font-bold"
+                            >
+                              <PhoneOff className="w-4 h-4" />
+                              <span>End Room for All</span>
+                            </button>
+                          )}
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="flex flex-col items-center space-y-1">
+                      <button
+                        onClick={() => {
+                          studio.leaveRoom();
+                          onLeave();
+                        }}
+                        className="w-11 h-11 rounded-full bg-rose-600 hover:bg-rose-500 text-white flex items-center justify-center shadow-lg"
+                      >
+                        <PhoneOff className="w-5 h-5" />
+                      </button>
+                      <span className="text-[10px] font-bold text-rose-400">Leave</span>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center space-x-2 shrink-0">
                     <button
-                      onClick={() => notificationService.showToast(`Downloading ${f.name}...`, 'info')}
-                      className="px-2.5 py-1 rounded-lg text-[10px] font-bold bg-white/6 hover:bg-white/10 text-slate-200"
+                      onClick={cycleLayout}
+                      className="p-2.5 rounded-xl bg-[#182033] hover:bg-slate-700 text-slate-300 border border-white/10"
+                      title={`Layout: ${layoutMode}`}
                     >
-                      Download
+                      <LayoutGrid className="w-4 h-4" />
+                    </button>
+                    <button
+                      onClick={toggleFullscreen}
+                      className="p-2.5 rounded-xl bg-[#182033] hover:bg-slate-700 text-slate-300 border border-white/10"
+                      title="Toggle Fullscreen"
+                    >
+                      <Maximize2 className="w-4 h-4" />
                     </button>
                   </div>
-                ))
-              )}
+                </div>
+              </div>
+            </main>
 
-              <label className="w-full py-2.5 rounded-xl border border-dashed border-white/15 text-sm text-slate-400 hover:text-white flex items-center justify-center space-x-1.5 cursor-pointer hover:border-violet-500/50 transition-colors">
-                <Paperclip className="w-3.5 h-3.5" />
-                <span>Share a file</span>
-                <input type="file" onChange={handleFileUpload} className="hidden" />
-              </label>
-            </div>
-          )}
-
-          {/* TAB 4: NOTES (REAL COLLABORATIVE NOTES) */}
-          {activeTab === 'notes' && (
-            <div className="flex-1 p-4 flex flex-col justify-between overflow-hidden">
-              <span className="text-[10px] font-bold uppercase text-slate-400 tracking-wider mb-2">
-                Room Notes
-              </span>
-              <textarea
-                value={sharedNotes}
-                onChange={(e) => setSharedNotes(e.target.value)}
-                placeholder="Capture shared room notes, agenda items, and takeaways..."
-                className="flex-1 w-full p-3 rounded-2xl bg-[#13192B] border border-white/6 text-sm text-slate-200 focus:outline-none focus:border-violet-500/50 resize-none font-mono leading-relaxed"
+            {/* RIGHT ACTIVITY PANEL */}
+            <aside className="w-80 xl:w-96 bg-[#0A0F1D] border-l border-white/6 flex flex-col shrink-0">
+              <StudioActivityPanel
+                activeTab={activeTab}
+                onTabChange={setActiveTab}
+                studio={studio}
+                searchQuery={searchQuery}
+                onTriggerReaction={triggerReaction}
               />
-              <div className="pt-2 flex justify-between items-center text-[10px] text-slate-400">
-                <span>● Synced with session</span>
-                <button
-                  onClick={() => notificationService.showToast('Notes saved to session history', 'success')}
-                  className="px-3 py-1 rounded-lg bg-violet-600 hover:bg-violet-500 text-white font-bold transition-colors"
-                >
-                  Save
-                </button>
+            </aside>
+          </div>
+        </>
+      )}
+
+      {/* DEVICE AUDIO & SCREEN SHARE STUDIO PANEL */}
+      <DeviceAudioPanel
+        isOpen={mediaPanelOpen}
+        initialTab={mediaPanelTab}
+        onClose={() => setMediaPanelOpen(false)}
+        studio={studio}
+      />
+
+      {/* YOUTUBE WATCH PARTY MODAL */}
+      {showYoutubeModal && (
+        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-md flex items-center justify-center p-4">
+          <div className="w-full max-w-md rounded-3xl bg-[#101627] border border-white/12 p-5 space-y-4 shadow-2xl">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <Tv className="w-4 h-4 text-rose-400" />
+                <h3 className="text-sm font-bold text-white">Start YouTube Watch Party</h3>
+              </div>
+              <button onClick={() => setShowYoutubeModal(false)} className="text-slate-400 hover:text-white">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleStartYoutube} className="space-y-3">
+              <input
+                type="text"
+                placeholder="Paste YouTube URL or 11-char ID..."
+                value={ytInput}
+                onChange={(e) => setYtInput(e.target.value)}
+                className="w-full px-3.5 py-2.5 rounded-xl bg-[#0B1020] border border-white/10 text-sm text-white focus:outline-none focus:border-rose-500"
+                autoFocus
+              />
+              <button
+                type="submit"
+                className="w-full py-2.5 rounded-xl bg-red-600 hover:bg-red-500 text-white text-xs font-bold"
+              >
+                Play Synchronized Video
+              </button>
+            </form>
+
+            <div className="space-y-1.5">
+              <p className="text-[11px] text-slate-400 font-semibold">Quick Streams:</p>
+              <div className="flex flex-wrap gap-1.5">
+                {[
+                  { label: '☕ Lofi Radio', id: 'jfKfPfyJRdk' },
+                  { label: '🌆 Synthwave', id: '5qap5aO4i9A' },
+                  { label: '🌊 Chill Beats', id: 'DWcJFNfaw9c' },
+                ].map((pick) => (
+                  <button
+                    key={pick.id}
+                    onClick={() => {
+                      studio.startYoutubeShare?.(pick.id);
+                      setShowYoutubeModal(false);
+                    }}
+                    className="px-2.5 py-1.5 rounded-lg bg-[#0B1020] hover:bg-slate-800 border border-white/10 text-xs text-slate-300"
+                  >
+                    {pick.label}
+                  </button>
+                ))}
               </div>
             </div>
-          )}
-        </aside>
-      </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

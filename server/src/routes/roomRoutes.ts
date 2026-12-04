@@ -5,10 +5,24 @@ import { loggerService } from '../services/LoggerService';
 import { liveKitService } from '../services/LiveKitService';
 import { liveKitWebhookService } from '../services/LiveKitWebhookService';
 import { supabaseService } from '../services/SupabaseService';
+import { socketService } from '../socket/SocketService';
 import { optionalAuth, requireAuth, AuthenticatedRequest } from '../middleware/authMiddleware';
 import { AppError, UserRole } from '@musica/shared';
 
 export const roomRouter = Router();
+
+/**
+ * @route GET /api/rooms
+ * @desc List active public rooms for discovery
+ */
+roomRouter.get('/rooms', async (req: Request, res: Response): Promise<void> => {
+  try {
+    const rooms = await roomService.listPublicRooms();
+    res.status(200).json({ success: true, rooms });
+  } catch (err: any) {
+    res.status(500).json({ success: false, error: 'Failed to list rooms' });
+  }
+});
 
 /**
  * @route POST /api/rooms
@@ -16,7 +30,7 @@ export const roomRouter = Router();
  */
 roomRouter.post('/rooms', async (req: Request, res: Response): Promise<void> => {
   try {
-    const { hostName, roomName, password, maxParticipants, roomType, category, visibility, description } = req.body;
+    const { hostName, roomName, password, maxParticipants, roomType, category, visibility, description, settings } = req.body;
     const result = await roomService.createRoom({
       hostName,
       roomName,
@@ -26,6 +40,7 @@ roomRouter.post('/rooms', async (req: Request, res: Response): Promise<void> => 
       category,
       visibility,
       description,
+      settings,
     });
     res.status(201).json({
       success: true,
@@ -77,15 +92,23 @@ roomRouter.post('/rooms/join', async (req: Request, res: Response): Promise<void
 roomRouter.get('/rooms/:roomId', async (req: Request, res: Response): Promise<void> => {
   try {
     const { roomId } = req.params;
-    const details = await roomService.getRoom(String(roomId || '').trim().toUpperCase());
-    
+    const normalizedId = String(roomId || '').trim().toUpperCase();
+    const details = await roomService.getRoom(normalizedId);
+    const publicRooms = await roomService.listPublicRooms();
+    const publicInfo = publicRooms.find((r) => r.roomId === normalizedId);
+
     res.status(200).json({
       roomId: details.room.roomId,
       roomName: details.room.roomName,
       hostName: details.room.hostName,
+      roomType: details.room.roomType || 'studio',
+      category: details.room.category,
+      description: details.room.description,
       participants: details.activeParticipantsCount,
       maxParticipants: details.room.maxParticipants,
       locked: details.room.locked,
+      hasPassword: publicInfo ? publicInfo.hasPassword : false,
+      requireApproval: Boolean(details.room.settings?.requireApprovalToJoin),
       status: details.room.status,
       screenShareState: details.room.screenShareState,
       isRecovering: details.isRecovering,
@@ -93,6 +116,27 @@ roomRouter.get('/rooms/:roomId', async (req: Request, res: Response): Promise<vo
   } catch (err: any) {
     const status = err instanceof AppError ? err.statusCode : 404;
     res.status(status).json({ success: false, error: err.message || 'Room not found', code: err.code });
+  }
+});
+
+/**
+ * @route DELETE /api/rooms
+ * @desc Clear all active and stored rooms cleanly
+ */
+roomRouter.delete('/rooms', async (_req: Request, res: Response): Promise<void> => {
+  try {
+    const clearedIds = await roomService.clearAllRooms();
+    for (const id of clearedIds) {
+      socketService.notifyRoomEnded(id, 'All rooms were cleared.');
+      await liveKitService.deleteRoom(id);
+    }
+    res.status(200).json({
+      success: true,
+      clearedCount: clearedIds.length,
+      clearedRoomIds: clearedIds,
+    });
+  } catch (err: any) {
+    res.status(500).json({ success: false, error: err.message || 'Failed to clear rooms' });
   }
 });
 
@@ -105,6 +149,7 @@ roomRouter.delete('/rooms/:roomId', async (req: Request, res: Response): Promise
     const { roomId } = req.params;
     const normalizedRoomId = String(roomId || '').trim().toUpperCase();
     await roomService.endRoom(normalizedRoomId, 'API Termination');
+    socketService.notifyRoomEnded(normalizedRoomId, 'Room ended.');
     await liveKitService.deleteRoom(normalizedRoomId);
     res.status(200).json({ success: true, message: `Room ${String(roomId)} ended successfully.` });
   } catch (err: any) {
@@ -132,7 +177,8 @@ roomRouter.post('/rooms/:roomId/token', async (req: Request, res: Response): Pro
     const isPeerToPeerRoom =
       roomDetails.room.roomType === 'private' ||
       roomDetails.room.roomType === 'couple' ||
-      roomDetails.room.roomType === 'remote-support';
+      roomDetails.room.roomType === 'remote-support' ||
+      roomDetails.room.roomType === 'remote_support';
 
     let role: UserRole = isPeerToPeerRoom ? 'speaker' : 'audience';
     if (roomDetails.room.hostName.toLowerCase() === userName.trim().toLowerCase()) {
@@ -182,7 +228,13 @@ roomRouter.post('/livekit/token', async (req: Request, res: Response): Promise<v
     const normalizedRoomId = String(roomId).trim().toUpperCase();
     const roomDetails = await roomService.getRoom(normalizedRoomId);
 
-    let resolvedRole: UserRole = 'audience';
+    const isPeerToPeerRoom =
+      roomDetails.room.roomType === 'private' ||
+      roomDetails.room.roomType === 'couple' ||
+      roomDetails.room.roomType === 'remote-support' ||
+      roomDetails.room.roomType === 'remote_support';
+
+    let resolvedRole: UserRole = isPeerToPeerRoom ? 'speaker' : 'audience';
     if (roomDetails.room.hostName.toLowerCase() === String(userName || '').trim().toLowerCase()) {
       resolvedRole = 'host';
     } else {
@@ -202,6 +254,7 @@ roomRouter.post('/livekit/token', async (req: Request, res: Response): Promise<v
       participantIdentity,
       participantName: String(userName || '').trim(),
       role: resolvedRole,
+      roomType: roomDetails.room.roomType,
     });
 
     res.status(200).json({
@@ -292,7 +345,7 @@ roomRouter.post('/auth/profile', requireAuth as any, async (req: AuthenticatedRe
 roomRouter.get('/stats', async (req: Request, res: Response): Promise<void> => {
   try {
     const stats = await statisticsService.getStats();
-    res.status(200).json({ success: true, stats });
+    res.status(200).json({ success: true, stats, statistics: stats });
   } catch (err: any) {
     res.status(500).json({ success: false, error: 'Failed to fetch platform statistics' });
   }

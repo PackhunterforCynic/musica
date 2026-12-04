@@ -3,7 +3,7 @@ import { Database, Lock, Cpu, Globe } from 'lucide-react';
 
 export const Footer: React.FC = () => {
   return (
-    <footer className="mt-auto py-10 glass-panel border-t border-slate-800/80 text-slate-400 text-sm">
+    <footer className="mt-auto py-8 glass-panel border-t border-slate-800/80 text-slate-400 text-sm">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col md:flex-row items-center justify-between gap-6">
         <div className="flex items-center space-x-2 text-slate-300 font-medium">
           <span>⚡ Musica Broadcasting Platform</span>

@@ -90,13 +90,28 @@ export const SOCKET_EVENTS = {
   SUPPORT_ANNOTATION_BROADCAST: 'support-annotation-broadcast',
   SUPPORT_ANNOTATIONS_CLEAR: 'support-annotations-clear',
 
-  // Classroom Live Polls
+  // Classroom Live Polls & Whiteboard
+  CLASSROOM_POLL_CREATE: 'classroom-poll-create',
   CLASSROOM_POLL_VOTE: 'classroom-poll-vote',
   CLASSROOM_POLL_BROADCAST: 'classroom-poll-broadcast',
+  WHITEBOARD_STROKE: 'whiteboard-stroke',
+  WHITEBOARD_CLEAR: 'whiteboard-clear',
 
   // Podcast Live Controls
   PODCAST_PROMOTE_SPEAKER: 'podcast-promote-speaker',
+  PODCAST_DEMOTE_SPEAKER: 'podcast-demote-speaker',
   PODCAST_RECORDING_CHANGE: 'podcast-recording-change',
+  PODCAST_RECORDING_UPDATED: 'podcast-recording-updated',
+
+  // Collaborative Notes, Files, Device Audio & Room Settings
+  NOTES_UPDATE: 'notes-update',
+  NOTES_UPDATED: 'notes-updated',
+  FILE_SHARE: 'file-share',
+  FILE_SHARED: 'file-shared',
+  AUDIO_STREAM_UPDATE: 'audio-stream-update',
+  AUDIO_STREAM_UPDATED: 'audio-stream-updated',
+  ROOM_SETTINGS_UPDATE: 'room-settings-update',
+  ROOM_SETTINGS_UPDATED: 'room-settings-updated',
 } as const;
 
 export type SocketEventName = typeof SOCKET_EVENTS[keyof typeof SOCKET_EVENTS];

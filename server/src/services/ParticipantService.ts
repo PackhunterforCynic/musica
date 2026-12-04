@@ -2,6 +2,7 @@ import {
   Participant,
   ParticipantsFileSchema,
   UserRole,
+  RoomType,
   PresenceStatus,
   getDefaultPermissions,
   BannedUser,
@@ -18,6 +19,7 @@ export class ParticipantService {
     roomId: string;
     name: string;
     role: UserRole;
+    roomType?: RoomType;
     ipOrIdentifier?: string;
   }): Promise<Participant> {
     const newParticipant: Participant = {
@@ -25,7 +27,7 @@ export class ParticipantService {
       name: params.name.trim() || `User_${params.socketId.slice(-4)}`,
       role: params.role,
       presence: 'Joined',
-      permissions: getDefaultPermissions(params.role),
+      permissions: getDefaultPermissions(params.role, params.roomType),
       handRaised: false,
       hasCamera: false,
       hasMic: false,
@@ -92,17 +94,24 @@ export class ParticipantService {
     return ids.map((id) => file.participants[id]).filter(Boolean);
   }
 
-  public async updatePresence(socketId: string, status: PresenceStatus): Promise<Participant | undefined> {
+  public async updatePresence(
+    socketId: string,
+    statusOrPatch: PresenceStatus | { status?: PresenceStatus; hasMic?: boolean; hasCamera?: boolean }
+  ): Promise<Participant | undefined> {
     let updated: Participant | undefined;
     await storageService.updateJson<ParticipantsFileSchema>('participants.json', (data) => {
-      if (data.participants[socketId]) {
-        data.participants[socketId].presence = status;
-        if (status === 'Speaking') {
-          data.participants[socketId].hasMic = true;
-        } else if (status === 'Muted') {
-          data.participants[socketId].hasMic = false;
+      const target = data.participants[socketId];
+      if (target) {
+        if (typeof statusOrPatch === 'string') {
+          target.presence = statusOrPatch;
+          if (statusOrPatch === 'Speaking') target.hasMic = true;
+          else if (statusOrPatch === 'Muted') target.hasMic = false;
+        } else {
+          if (statusOrPatch.status !== undefined) target.presence = statusOrPatch.status;
+          if (statusOrPatch.hasMic !== undefined) target.hasMic = statusOrPatch.hasMic;
+          if (statusOrPatch.hasCamera !== undefined) target.hasCamera = statusOrPatch.hasCamera;
         }
-        updated = data.participants[socketId];
+        updated = target;
       }
     });
     return updated;
@@ -126,16 +135,26 @@ export class ParticipantService {
     return updated;
   }
 
-  public async updateRole(socketId: string, roomId: string, role: UserRole): Promise<Participant | undefined> {
+  public async updateRole(
+    socketId: string,
+    roomId: string,
+    role: UserRole,
+    roomType?: RoomType
+  ): Promise<Participant | undefined> {
     let updated: Participant | undefined;
     await storageService.updateJson<ParticipantsFileSchema>('participants.json', (data) => {
       if (data.participants[socketId]) {
         data.participants[socketId].role = role;
-        data.participants[socketId].permissions = getDefaultPermissions(role);
+        data.participants[socketId].permissions = getDefaultPermissions(role, roomType);
         updated = data.participants[socketId];
       }
     });
     return updated;
+  }
+
+  public async getParticipant(socketId: string): Promise<Participant | undefined> {
+    const file = await storageService.readJson<ParticipantsFileSchema>('participants.json');
+    return file.participants[socketId];
   }
 
   public async banUser(roomId: string, socketId: string, reason = 'Banned by host'): Promise<void> {

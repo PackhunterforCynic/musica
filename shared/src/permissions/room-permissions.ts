@@ -46,9 +46,11 @@ export function getDefaultPermissions(role: UserRole, roomType?: RoomType): User
   // Classroom: teacher has instructor broadcast controls; students have hand raise & interaction
   if (roomType === 'classroom') {
     if (role === 'host' || role === 'owner' || role === 'teacher') return { ...TEACHER_PERMISSIONS };
+    if (role === 'co-host' || role === 'co_host') return { ...CO_HOST_PERMISSIONS };
     return { ...STUDENT_PERMISSIONS };
   }
 
+  // Studio / general media rooms
   switch (role) {
     case 'owner':
       return { ...OWNER_PERMISSIONS };
